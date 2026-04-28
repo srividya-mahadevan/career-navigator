@@ -16,9 +16,14 @@ import ResumeDocument from "@/components/ResumeDocument";
 import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
 import { exportResumeDocx } from "@/lib/exportDocx";
 import { Textarea } from "@/components/ui/textarea";
-import SimplicityAudit from "@/components/SimplicityAudit";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import SimplicityAudit, { computeFlags } from "@/components/SimplicityAudit";
 import KeywordGap from "@/components/KeywordGap";
 import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
+import MatchGrade from "@/components/MatchGrade";
+import AtsPlainText from "@/components/AtsPlainText";
+import { compareToResume } from "@/lib/jdAnalysis";
 
 interface PrevTailored {
   id: string;
