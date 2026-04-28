@@ -229,7 +229,7 @@ async function callLovableAI(
       model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt(baseResume, job, instructions) },
+        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags) },
       ],
       tools: [COMBINED_TOOL],
       tool_choice: { type: "function", function: { name: "return_tailored" } },
@@ -259,6 +259,8 @@ async function callGemini(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
