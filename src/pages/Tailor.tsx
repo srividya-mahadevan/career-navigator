@@ -536,6 +536,11 @@ export default function Tailor() {
           </div>
         </div>
 
+        {/* Match Grade */}
+        {resume && (
+          <MatchGrade resume={resume} jobDescription={job.description ?? ""} />
+        )}
+
         {/* Resume Preview */}
         {resume && (
           <Card className="rounded-xl">
@@ -544,48 +549,62 @@ export default function Tailor() {
                 <div>
                   <h2 className="text-base font-semibold text-foreground">Resume Preview</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Click any text to edit inline · Changes auto-sanitize name and location
+                    {atsView
+                      ? "ATS plain-text view — what parsers actually read."
+                      : "Click any text to edit inline · Changes auto-sanitize name and location"}
                   </p>
                 </div>
-                <span className="page-fit-badge">
-                  {fitsPage ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
-                    </span>
-                  ) : contentHeight === 0 ? null : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
-                      <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 no-print">
+                    <Switch id="ats-view" checked={atsView} onCheckedChange={setAtsView} />
+                    <Label htmlFor="ats-view" className="text-xs font-medium cursor-pointer">ATS View</Label>
+                  </div>
+                  {!atsView && (
+                    <span className="page-fit-badge">
+                      {fitsPage ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
+                        </span>
+                      ) : contentHeight === 0 ? null : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
+                          <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
+                        </span>
+                      )}
                     </span>
                   )}
-                </span>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
-              <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
-                <div
-                  className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
-                  style={{
-                    width: `${8.5 * 96}px`,
-                    minHeight: `${PAGE_HEIGHT_PX}px`,
-                    padding: `${0.35 * 96}px`,
-                  }}
-                >
-                  <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+              {atsView ? (
+                <AtsPlainText resume={resume} />
+              ) : (
+                <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
                   <div
-                    className="page-break-indicator pointer-events-none absolute left-0 right-0"
+                    className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
                     style={{
-                      top: `${PAGE_HEIGHT_PX}px`,
-                      borderTop: "2px dashed hsl(var(--destructive))",
+                      width: `${8.5 * 96}px`,
+                      minHeight: `${PAGE_HEIGHT_PX}px`,
+                      padding: `${0.35 * 96}px`,
                     }}
                   >
-                    {overflowPx > 0 && (
-                      <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
-                        Page 2 →
-                      </div>
-                    )}
+                    <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+                    <div
+                      className="page-break-indicator pointer-events-none absolute left-0 right-0"
+                      style={{
+                        top: `${PAGE_HEIGHT_PX}px`,
+                        borderTop: "2px dashed hsl(var(--destructive))",
+                      }}
+                    >
+                      {overflowPx > 0 && (
+                        <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
+                          Page 2 →
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </CardContent>
           </Card>
         )}
@@ -593,8 +612,8 @@ export default function Tailor() {
         {/* Strategic insights */}
         {resume && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <SimplicityAudit resume={resume} />
-            <KeywordGap jobDescription={job.description ?? ""} resume={resume} />
+            <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
+            <KeywordGap jobDescription={job.description ?? ""} resume={resume} baseResume={baseResume} />
           </div>
         )}
         {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
