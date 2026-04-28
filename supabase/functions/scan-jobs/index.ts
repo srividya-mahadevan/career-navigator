@@ -26,18 +26,25 @@ interface ApifyJob {
 const norm = (s?: string) => (s ?? "").toString().trim();
 
 async function runApify(token: string, actorId: string, input: unknown): Promise<ApifyJob[]> {
-  const url = `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=120`;
-  const res = await fetch(url, {
+  const url = `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=60`;
+  const fetchPromise = fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+  const res = await Promise.race([
+    fetchPromise,
+    new Promise<Response>((_, reject) =>
+      setTimeout(() => reject(new Error("Apify call timed out after 60s")), 60_000)
+    ),
+  ]);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`Apify call failed (${res.status}): ${text.slice(0, 500)}`);
   }
   return (await res.json()) as ApifyJob[];
 }
+
 
 const WORK_TYPE_CODES: Record<string, string> = {
   remote: "2",
@@ -110,6 +117,15 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* ignore */ }
   const trigger = body.trigger ?? "manual";
 
+  // Mark any orphaned in-flight runs (>5 min, no finished_at) as errored so
+  // the Job Feed's "last scan" indicator doesn't get stuck on them.
+  const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  await supabase
+    .from("scan_runs")
+    .update({ finished_at: new Date().toISOString(), error: "Timed out — superseded by a newer scan" })
+    .is("finished_at", null)
+    .lt("started_at", fiveMinAgo);
+
   const runStart = new Date().toISOString();
   const { data: runRow } = await supabase
     .from("scan_runs")
@@ -141,50 +157,67 @@ Deno.serve(async (req) => {
     if (!locations.length) throw new Error("No locations configured. Add at least one in Settings.");
     if (!workTypes.length) throw new Error("No work types selected. Pick at least one in Settings.");
 
-    const allRows: NonNullable<ReturnType<typeof toRow>>[] = [];
-    let attempts = 0;
-    let failures = 0;
-    let lastError = "";
-
+    // Build all branches up front, then run them in parallel
+    const branches: { title: string; location: string; url: string; scope: "remote_na" | "local_gta" }[] = [];
     for (const rawTitle of exactTitles) {
       const title = rawTitle.trim();
       if (!title) continue;
-
       for (const location of locations) {
-        const url = buildLinkedInUrl({ title, location, workTypes });
-        const scope = deriveScope(location);
-        try {
-          console.log(`[scan-jobs] "${title}" @ ${location} (${scope}) → ${url}`);
-          const items = await runApify(settings.apify_token, settings.apify_actor_id, {
-            urls: [url],
-            count: 40,
-            proxy: { useApifyProxy: true },
-          });
-          console.log(`[scan-jobs] "${title}" @ ${location} returned ${items.length} items`);
-          for (const item of items) {
-            const row = toRow(item, scope);
-            if (row) allRows.push(row);
-          }
-        } catch (e) {
-          failures++;
-          lastError = e instanceof Error ? e.message : String(e);
-          console.error(`Scrape failed for "${title}" @ ${location}:`, e);
-        }
-        attempts++;
+        branches.push({
+          title,
+          location,
+          scope: deriveScope(location),
+          url: buildLinkedInUrl({ title, location, workTypes }),
+        });
       }
     }
 
-    if (attempts > 0 && failures === attempts) {
+    const allRows: NonNullable<ReturnType<typeof toRow>>[] = [];
+    let failures = 0;
+    let lastError = "";
+
+    const results = await Promise.all(branches.map(async (b) => {
+      console.log(`[scan-jobs] start "${b.title}" @ ${b.location} → ${b.url}`);
+      try {
+        const items = await runApify(settings.apify_token, settings.apify_actor_id, {
+          urls: [b.url],
+          limit: 25,
+          proxy: { useApifyProxy: true },
+        });
+        console.log(`[scan-jobs] done "${b.title}" @ ${b.location} → ${items.length} items`);
+        return { ok: true as const, branch: b, items };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.error(`[scan-jobs] fail "${b.title}" @ ${b.location}: ${msg}`);
+        return { ok: false as const, branch: b, error: msg };
+      }
+    }));
+
+    for (const r of results) {
+      if (!r.ok) { failures++; lastError = r.error; continue; }
+      for (const item of r.items) {
+        const row = toRow(item, r.branch.scope);
+        if (row) allRows.push(row);
+      }
+    }
+
+    if (branches.length > 0 && failures === branches.length) {
       throw new Error(`All Apify scrapes failed. Last error: ${lastError}`);
     }
 
     // STRICT post-filter: title must contain one of the exact phrases (case-insensitive)
     const needles = exactTitles.map((t) => t.toLowerCase());
     const beforeStrict = allRows.length;
-    const strict = allRows.filter((r) =>
-      needles.some((n) => r.title.toLowerCase().includes(n))
-    );
+    const droppedSamples: string[] = [];
+    const strict = allRows.filter((r) => {
+      const keep = needles.some((n) => r.title.toLowerCase().includes(n));
+      if (!keep && droppedSamples.length < 10) droppedSamples.push(r.title);
+      return keep;
+    });
     console.log(`[scan-jobs] strict filter dropped ${beforeStrict - strict.length} of ${beforeStrict} rows`);
+    if (droppedSamples.length) {
+      console.log(`[scan-jobs] sample dropped titles: ${droppedSamples.join(" | ")}`);
+    }
 
     // Dedupe by URL within this batch (last wins)
     const byUrl = new Map<string, NonNullable<ReturnType<typeof toRow>>>();

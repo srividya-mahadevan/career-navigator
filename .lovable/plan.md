@@ -1,71 +1,39 @@
-## Goal
+## Diagnosis
 
-Replace the hardcoded Remote-NA / Local-GTA scopes with user-configurable Locations, Work Types, and Exact Titles, then enforce a strict client-side title filter in the edge function so only jobs whose titles literally contain one of the user's exact strings get inserted. (The "Clear Feed" button already exists from the prior turn — verifying and keeping it.)
+The scan **isn't broken** — it's running too long, so the client times out before any rows are inserted.
 
-## 1. Database migration
+Evidence from edge-function logs (run started 16:54:59):
+- 6 LinkedIn URLs built (2 titles × 3 locations) ✅
+- All 6 returned ~100 items each (600 raw items total)
+- Run never reached the strict-filter / insert step before the client request closed
+- `scan_runs` row for this run still has `finished_at = NULL` and `total_count = 0`
 
-Add three new columns to `public.settings` to back the new UI:
+Two root causes:
 
-- `locations text[]` default `ARRAY['United States','Canada','Greater Toronto Area']`
-- `work_types text[]` default `ARRAY['remote','hybrid','onsite']` (lowercase tokens)
-- `exact_titles text[]` default `ARRAY['Product Marketing','Customer Success']`
+1. **Wrong cap field.** The valig actor's input schema uses `limit` (default 100), not `count` / `maxItems`. We've been pulling 100 items per branch instead of the intended cap, blowing past the edge function's wall-clock budget.
+2. **Scan runs sequentially.** 6 Apify calls × ~30 s each = ~3 min, beyond the typical edge-function client timeout.
 
-Keep `target_titles` for now (no breaking change); the edge function will prefer `exact_titles` and fall back to `target_titles`.
+## Fix
 
-Also drop the `scope` NOT-NULL default issue: change `public.jobs.scope` to nullable text (since location/scope is now free-form). Existing rows keep their values. The Job Feed scope toggle will be hidden in step 4.
+### `supabase/functions/scan-jobs/index.ts`
 
-## 2. Settings UI (`src/pages/Settings.tsx` + `src/lib/types.ts`)
+1. **Use the correct cap field.** Replace `count: 40` with `limit: 25` in the Apify input. (25 is plenty since we strict-filter afterward, and it cuts per-call latency.)
 
-- Add to the `Settings` type: `locations: string[]`, `work_types: ("remote"|"hybrid"|"onsite")[]`, `exact_titles: string[]`.
-- New "Search Filters" card containing:
-  - **Locations** — `TagInput` with placeholder "Add a location and press Enter…" plus quick-add buttons for `United States`, `Canada`, `Greater Toronto Area`.
-  - **Work Type** — three shadcn `Checkbox`es (Remote / Hybrid / On-site) bound to `work_types`.
-  - **Exact Job Titles** — `TagInput` (each chip is one exact phrase). Help text: "A scraped job is kept only if its title contains one of these phrases (case-insensitive)."
-- Keep the Master Resume + Notifications + AI/Apify credentials cards.
-- Rename or remove the old "Target Job Titles" card (consolidate into Exact Titles to avoid duplication).
-- Save handler upserts the new columns alongside the existing ones.
+2. **Run branches in parallel.** Replace the sequential `for (const location of locations)` await loop with `Promise.all(...)` over all `title × location` combos. Six concurrent Apify calls finish in ~the time of one, well under the timeout.
 
-## 3. Edge function (`supabase/functions/scan-jobs/index.ts`)
+3. **Keep the strict post-filter exactly as-is** — it's correct and is the "double lock" the user asked for. Just add a per-row console log of dropped titles (capped at 10) so it's easy to verify in logs.
 
-**Step 1 — Read new settings.** Select `apify_token, apify_actor_id, exact_titles, target_titles, locations, work_types`. Use `exact_titles` if non-empty, else fall back to `target_titles`. Throw a clear error if any of titles / locations / work_types is empty.
+4. **Add a hard time budget**: wrap each Apify call in `Promise.race` with a 60 s timeout so one slow branch can't sink the whole scan.
 
-**Step 2 — Build LinkedIn search URLs.** For each combination of `title × location`:
-- `keywords` = `"<title>"` (quoted exact phrase, URL-encoded)
-- `location` = the user's location string
-- `f_TPR=r86400` (24h)
-- `sortBy=DD`
-- `f_WT` = comma-joined LinkedIn codes derived from `work_types`: `remote→2`, `hybrid→3`, `onsite→1`. If all three are selected, omit `f_WT` (any work type).
+5. **Cleanup.** Mark the lingering `scan_runs` row (the 16:54:59 one with no `finished_at`) as errored so the Job Feed's "last scan" indicator doesn't get stuck on it. Done via a small one-shot insert/update at the start of the next run if a previous run is older than 5 min and still unfinished.
 
-Pass the URL to Apify as `{ urls: [url], count: 40, proxy: { useApifyProxy: true } }`.
+### Verification
 
-**Step 3 — STRICT post-filter (the double lock).** After all branches return:
-```ts
-const needles = exact_titles.map(t => t.toLowerCase().trim()).filter(Boolean);
-const strict = allRows.filter(r =>
-  needles.some(n => r.title.toLowerCase().includes(n))
-);
-```
-Log how many were dropped (`allRows.length - strict.length`) so the diagnostic appears in function logs.
+1. Trigger a manual scan from the Job Feed.
+2. Edge-function logs should show all 6 branches starting within a second of each other and the whole run completing in under 60 s.
+3. Look for the `strict filter dropped X of Y` log line.
+4. Confirm new rows appear in `public.jobs` whose `title` (lowercased) contains `product marketing` or `customer success`.
 
-**Step 4 — Insert only `strict`.** Dedupe by URL, look up existing URLs, insert truly-new strict rows. Update `scan_runs.new_count` / `total_count` based on the strict counts.
+### Out of scope
 
-**Scope mapping.** Since the user now controls locations directly, set `scope` on each row from a simple rule: if the location string contains "Toronto" or "GTA" or "Ontario" → `local_gta`; otherwise → `remote_na`. (This keeps the existing Job Feed scope toggle working without UI churn.)
-
-## 4. Job Feed (`src/pages/JobFeed.tsx`)
-
-- "Clear Feed" button already exists — leave it as-is.
-- No other UI changes required; the scope toggle keeps working via the mapping above.
-
-## 5. Verification
-
-1. Apply migration; reload Settings, see the three new fields with sensible defaults.
-2. Save with `exact_titles = ["Product Marketing", "Customer Success"]`, `locations = ["United States", "Canada", "Greater Toronto Area"]`, `work_types = ["remote","hybrid","onsite"]`.
-3. Click "Clear Feed" → confirm jobs table empties.
-4. Click "Scan for Jobs" → check edge function logs for: built URLs, raw item count per branch, "strict filter dropped X of Y" line.
-5. Query `public.jobs` → every row's `title` (lowercased) contains one of the exact phrases.
-
-## Technical notes
-
-- Strict filter is purely substring + case-insensitive, exactly as requested. No regex word boundaries (so "Senior Product Marketing Manager" matches "Product Marketing", as expected).
-- LinkedIn URL params: `f_WT` accepts comma-separated values (e.g. `2,3` for Remote+Hybrid).
-- Edge function continues to use the service role key; RLS unaffected.
+No UI changes, no DB schema changes — settings, Clear Feed button, and Job Feed all stay as-is.
