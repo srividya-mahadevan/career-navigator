@@ -7,7 +7,18 @@ import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, ExternalLink, Briefcase } from "lucide-react";
+import { Loader2, RefreshCw, ExternalLink, Briefcase, Trash2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { formatDistanceToNow } from "date-fns";
 import type { Job, JobScope, JobStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -17,6 +28,7 @@ export default function JobFeed() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [scope, setScope] = useState<JobScope | "all">("all");
   const [status, setStatus] = useState<JobStatus | "all">("all");
   const [lastScan, setLastScan] = useState<{ at: string; new_count: number } | null>(null);
@@ -89,6 +101,24 @@ export default function JobFeed() {
     navigate(`/tailor/${job.id}`);
   };
 
+  const clearFeed = async () => {
+    setClearing(true);
+    try {
+      const { error } = await supabase
+        .from("jobs")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+      if (error) throw error;
+      toast.success("Feed cleared");
+      await load();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed to clear feed";
+      toast.error(msg);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   return (
     <div className="flex-1 overflow-auto">
       <header className="border-b border-border bg-background sticky top-0 z-10">
@@ -106,14 +136,49 @@ export default function JobFeed() {
                 : "No scans yet — run one to populate the feed."}
             </p>
           </div>
-          <Button onClick={scan} disabled={scanning} size="lg">
-            {scanning ? (
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-            ) : (
-              <RefreshCw className="h-4 w-4 mr-2" />
-            )}
-            Scan for Jobs
-          </Button>
+          <div className="flex items-center gap-2">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  disabled={clearing || jobs.length === 0}
+                >
+                  {clearing ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <Trash2 className="h-4 w-4 mr-2" />
+                  )}
+                  Clear Feed
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear all jobs?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This permanently deletes all {jobs.length} job{jobs.length === 1 ? "" : "s"} from your feed. This cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={clearFeed}
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    Delete all
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <Button onClick={scan} disabled={scanning} size="lg">
+              {scanning ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : (
+                <RefreshCw className="h-4 w-4 mr-2" />
+              )}
+              Scan for Jobs
+            </Button>
+          </div>
         </div>
         <div className="px-8 pb-4 flex items-center gap-4 flex-wrap">
           <Tabs value={status} onValueChange={(v) => setStatus(v as JobStatus | "all")}>

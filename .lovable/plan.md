@@ -1,43 +1,34 @@
 ## Goal
 
-Make Apify scrape only jobs that match the user's Target Titles by feeding the scraper a LinkedIn search URL with quoted exact-title keywords, instead of relying on the actor's loose `searchQuery` parameter (which is currently being ignored — returning unrelated roles like "Merchandiser" and "Inside Sales Rep").
+Add a "Clear Feed" button to the Job Feed page that deletes all rows from the `jobs` table, with a confirmation step to prevent accidental wipes.
 
 ## Changes
 
-### `supabase/functions/scan-jobs/index.ts`
+### `src/pages/JobFeed.tsx`
 
-1. **Build a LinkedIn search URL per title + scope.** Use `https://www.linkedin.com/jobs/search/` with:
-   - `keywords` = the title wrapped in quotes for an exact phrase match (e.g. `"Senior Product Marketing"`), URL-encoded.
-   - `f_TPR=r86400` → past 24 hours (preserves the 24h limit).
-   - **Remote NA branch:** `location=United States`, `f_WT=2` (Remote), and we'll also run a second URL for `location=Canada` so North America is covered.
-   - **Local GTA branch:** `location=Greater Toronto Area, Canada` with no `f_WT` filter (keeps Remote + Hybrid + On-site).
-   - `sortBy=DD` (date descending) so newest results come first within the 24h window.
+1. **Add a "Clear Feed" button** in the header next to the existing "Scan for Jobs" button.
+   - Style: `variant="outline"` with a `Trash2` icon (lucide-react), so it's visually secondary to the primary scan action.
+   - Disabled while clearing or when there are no jobs.
 
-2. **Switch the Apify input** to the URL-driven shape the `valig~linkedin-jobs-scraper` actor accepts:
-   ```json
-   {
-     "urls": ["<linkedin search url>"],
-     "count": 40,
-     "proxy": { "useApifyProxy": true }
-   }
-   ```
-   Drop `searchQuery`, `keyword`, `locationName`, `workType`, `remoteFilter`, `publishedAt`, `datePosted`, `f_TPR`, `rows`, `maxItems` — all filtering now lives in the URL itself, which is what the actor actually obeys.
+2. **Wrap it in an AlertDialog** (shadcn) for confirmation:
+   - Title: "Clear all jobs?"
+   - Description: "This permanently deletes all N jobs from your feed. This cannot be undone."
+   - Cancel + destructive Confirm buttons.
 
-3. **Loop structure stays the same** — for each target title, run Remote-NA branch (US + CA URLs) and Local-GTA branch (one URL). Cap at 40 items per call. Continue to dedupe by URL before insert.
+3. **Handler logic**:
+   - Call `supabase.from("jobs").delete().neq("id", "00000000-0000-0000-0000-000000000000")` (Supabase requires a filter on delete; this matches all rows).
+   - On success: toast "Feed cleared", then `load()` to refresh local state.
+   - On error: toast the error message.
+   - Use a `clearing` state to disable the button and show a spinner.
 
-4. **Defensive title sanitation**: trim whitespace, skip empties, strip stray quotes before wrapping in `"…"` so the encoded `keywords` stays valid.
+### No backend / schema changes
 
-5. **Logging**: log the final URL and the raw item count returned per branch so future "0 results" issues are diagnosable from edge function logs.
-
-6. **Keep**: error tracking (`attempts`/`failures`/`lastError`), `scan_runs` insert/update, and the existing `toRow()` mapping (it already handles the actor's response fields).
-
-### No other files change
-
-- `Settings.tsx`, `JobFeed.tsx`, DB schema, and `daily-scan` continue to work unchanged — they just see better-targeted results in the `jobs` table.
+- The existing public RLS policy on `jobs` already permits delete.
+- No edge function needed — this is a direct client query.
 
 ## Verification
 
-1. Deploy `scan-jobs`.
-2. Trigger a manual scan from the Job Feed.
-3. Check edge function logs for the constructed LinkedIn URLs and per-branch item counts.
-4. Query `public.jobs` to confirm the newest rows actually contain the target title keywords (e.g. "Product Marketing", "Customer Success").
+1. Open Job Feed, confirm button appears next to "Scan for Jobs".
+2. Click it → confirmation dialog appears with the current job count.
+3. Confirm → feed empties, "0 new" badge disappears, empty state renders.
+4. Cancel path leaves data intact.
