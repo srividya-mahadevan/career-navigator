@@ -471,7 +471,8 @@ export default function Tailor() {
                 })
               )}
             </CardContent>
-          </Card>
+            </Card>
+          </div>
         </div>
 
         {/* Resume Preview */}
@@ -527,6 +528,15 @@ export default function Tailor() {
             </CardContent>
           </Card>
         )}
+
+        {/* Strategic insights */}
+        {resume && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SimplicityAudit resume={resume} />
+            <KeywordGap jobDescription={job.description ?? ""} resume={resume} />
+          </div>
+        )}
+        {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
 
         {/* Saved versions */}
         {previous.length > 0 && (
