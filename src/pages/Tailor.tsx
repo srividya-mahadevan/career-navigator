@@ -37,7 +37,7 @@ export default function Tailor() {
   const generate = async () => {
     if (!jobId) return;
     if (!baseResume.trim()) {
-      toast.error("Add your master resume in Settings first");
+      toast.error("Add your master resume in the Tailor tab first");
       return;
     }
     setGenerating(true);

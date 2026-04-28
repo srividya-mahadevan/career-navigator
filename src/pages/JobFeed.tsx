@@ -22,6 +22,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import type { Job, JobScope, JobStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import SearchFiltersCard from "@/components/SearchFiltersCard";
 
 export default function JobFeed() {
   const navigate = useNavigate();
@@ -203,7 +204,9 @@ export default function JobFeed() {
         </div>
       </header>
 
-      <div className="p-8 space-y-3">
+      <div className="p-8 space-y-4">
+        <SearchFiltersCard defaultOpen={jobs.length === 0} />
+
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -213,11 +216,8 @@ export default function JobFeed() {
             <Briefcase className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
             <h3 className="font-semibold mb-1">No roles match these filters</h3>
             <p className="text-sm text-muted-foreground mb-4">
-              Configure your API keys and target titles, then run a scan.
+              Adjust your search filters above and run a scan.
             </p>
-            <Button variant="outline" onClick={() => navigate("/settings")}>
-              Open Settings
-            </Button>
           </Card>
         ) : (
           filtered.map((job) => (
