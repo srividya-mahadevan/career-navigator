@@ -1,49 +1,29 @@
-## Problem
-Apify scans return 0 jobs. Edge function logs show `403 actor-is-not-rented` for `bebity~linkedin-jobs-scraper` — its free trial has expired. Switch the default to the free `valig~linkedin-jobs-scraper` actor, which accepts a payload shape compatible with what we already send.
+## Plan
 
-## Changes
+Fix the scan by correcting the Apify input for the `valig~linkedin-jobs-scraper` actor.
 
-### 1. Migration: update default + migrate existing row
-New file `supabase/migrations/<timestamp>_switch_apify_actor.sql`:
-```sql
-ALTER TABLE public.settings
-  ALTER COLUMN apify_actor_id SET DEFAULT 'valig~linkedin-jobs-scraper';
+### What I’ll change
 
-UPDATE public.settings
-  SET apify_actor_id = 'valig~linkedin-jobs-scraper'
-  WHERE id = 1
-    AND (apify_actor_id IS NULL
-         OR apify_actor_id = ''
-         OR apify_actor_id = 'bebity~linkedin-jobs-scraper');
+1. **Replace the invalid date filter**
+   - Change `datePosted: "past-24-hours"` to `datePosted: "r86400"` for both Remote NA and Local GTA scans.
+   - The latest function logs show the actor rejects `past-24-hours`, so both scrapes fail before returning jobs.
+
+2. **Keep the existing actor and scan behavior**
+   - Keep `valig~linkedin-jobs-scraper`.
+   - Keep the same target titles, remote/local scopes, row limits, proxy config, and 24-hour freshness intent.
+
+3. **Improve scan visibility slightly**
+   - If both Apify calls fail for all titles, record a scan error instead of silently ending with `0 new jobs`.
+   - This will make future actor/input issues visible in the UI/history instead of looking like a successful empty scan.
+
+### Technical details
+
+- File to update: `supabase/functions/scan-jobs/index.ts`
+- No database schema changes needed.
+- The current bug is caused by the actor validation error:
+
+```text
+Field input.datePosted must be equal to one of: "", "r2592000", "r604800", "r86400"
 ```
 
-### 2. `supabase/functions/scan-jobs/index.ts`
-Make the payload tolerant of valig's input schema (and keep working with bebity-style fields):
-
-For both Remote NA and Local GTA payloads, add the following keys alongside the existing ones:
-- `keyword: title` (valig uses `keyword` instead of `searchQuery`)
-- `proxy: { useApifyProxy: true }` (required by valig)
-
-Keep the existing keys (`searchQuery`, `location`, `country`, `workType`/none, `publishedAt`, `f_TPR`, `datePosted`, `rows`, `count`, `maxItems: 40`) — extra keys are ignored by actors that don't recognize them.
-
-Broaden `toRow()` parser to handle valig's output field names:
-- title fallback: add `position` (valig sometimes uses this)
-- company fallback: already covers `companyName` / `company`
-- url fallback: already covers `link` / `url` / `jobUrl`
-- date fallback: already covers `postedAt` / `postedTime` / `publishedAt`
-
-No other logic changes — dedup, time filter, scope filtering, and cron all stay the same.
-
-### 3. No UI change
-`Settings.tsx` already lets the user override the actor ID; the new default just appears for fresh installs and the migration updates existing rows.
-
-## Verification
-1. Migration applies; `settings.apify_actor_id` reads `valig~linkedin-jobs-scraper`.
-2. Click **Scan for Jobs** on the Job Feed.
-3. Edge function logs no longer show `actor-is-not-rented`.
-4. Jobs appear in the feed with titles, URLs, and locations populated.
-
-## Out of scope
-- No DB schema changes beyond the default + one-row update.
-- No changes to dedup, time-filter logic, or cron schedule.
-- No UI redesign.
+Using `r86400` matches the actor’s accepted value for “past 24 hours.”

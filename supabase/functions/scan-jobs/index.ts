@@ -94,6 +94,9 @@ Deno.serve(async (req) => {
     if (!titles.length) throw new Error("No target job titles configured. Add some in Settings.");
 
     const allRows: ReturnType<typeof toRow>[] = [];
+    let attempts = 0;
+    let failures = 0;
+    let lastError = "";
 
     for (const title of titles) {
       // Filter 1: Remote NA
@@ -108,7 +111,7 @@ Deno.serve(async (req) => {
           remoteFilter: "remote",
           publishedAt: "r86400",
           f_TPR: "r86400",
-          datePosted: "past-24-hours",
+          datePosted: "r86400",
           rows: 40,
           count: 40,
           maxItems: 40,
@@ -119,8 +122,11 @@ Deno.serve(async (req) => {
           if (row) allRows.push(row);
         }
       } catch (e) {
+        failures++;
+        lastError = e instanceof Error ? e.message : String(e);
         console.error(`Remote NA scrape failed for "${title}":`, e);
       }
+      attempts++;
 
       // Filter 2: Local GTA hybrid/onsite
       try {
@@ -133,7 +139,7 @@ Deno.serve(async (req) => {
           // No workType / remoteFilter — include Remote, Hybrid, and On-site
           publishedAt: "r86400",
           f_TPR: "r86400",
-          datePosted: "past-24-hours",
+          datePosted: "r86400",
           rows: 40,
           count: 40,
           maxItems: 40,
@@ -144,8 +150,15 @@ Deno.serve(async (req) => {
           if (row) allRows.push(row);
         }
       } catch (e) {
+        failures++;
+        lastError = e instanceof Error ? e.message : String(e);
         console.error(`Local GTA scrape failed for "${title}":`, e);
       }
+      attempts++;
+    }
+
+    if (attempts > 0 && failures === attempts) {
+      throw new Error(`All Apify scrapes failed. Last error: ${lastError}`);
     }
 
     // Dedupe by URL within this batch (last wins)
