@@ -100,6 +100,7 @@ Deno.serve(async (req) => {
       try {
         const remoteItems = await runApify(settings.apify_token, settings.apify_actor_id, {
           searchQuery: title,
+          keyword: title,
           locationName: "United States,Canada",
           location: "United States",
           country: "US",
@@ -111,6 +112,7 @@ Deno.serve(async (req) => {
           rows: 40,
           count: 40,
           maxItems: 40,
+          proxy: { useApifyProxy: true },
         });
         for (const item of remoteItems) {
           const row = toRow(item, "remote_na");
