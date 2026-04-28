@@ -199,12 +199,24 @@ export default function Tailor() {
         {/* Right: suggestions */}
         <div className="space-y-4">
           {suggestions.length === 0 ? (
-            <Card className="p-12 text-center">
+            <Card className="p-8 text-center">
               <Wand2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-              <h3 className="font-semibold mb-1">No suggestions yet</h3>
-              <p className="text-sm text-muted-foreground">
-                Click <strong>Generate Suggestions</strong> to tailor your resume.
+              <h3 className="font-semibold mb-1">Ready to tailor</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                {baseResume.trim()
+                  ? "Generate AI suggestions to align your resume with this role."
+                  : "Add your master resume in the Tailor tab first."}
               </p>
+              {baseResume.trim() ? (
+                <Button onClick={generate} disabled={generating}>
+                  {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
+                  Generate Suggestions
+                </Button>
+              ) : (
+                <Button asChild variant="outline">
+                  <Link to="/tailor"><FileText className="h-4 w-4 mr-2" /> Edit master resume</Link>
+                </Button>
+              )}
             </Card>
           ) : (
             suggestions.map((s) => {
