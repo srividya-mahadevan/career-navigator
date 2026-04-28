@@ -69,7 +69,7 @@ export default function Tailor() {
   const loadPrevious = useCallback(async (id: string) => {
     const { data } = await supabase
       .from("tailored_resumes")
-      .select("id, created_at, tailored_text, tailored_json")
+      .select("id, created_at, tailored_text, tailored_json, live_instructions")
       .eq("job_id", id)
       .order("created_at", { ascending: false })
       .limit(10);
