@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save } from "lucide-react";
+import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+interface PrevTailored {
+  id: string;
+  created_at: string;
+  tailored_text: string;
+}
 
 export default function Tailor() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -20,6 +27,17 @@ export default function Tailor() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [decisions, setDecisions] = useState<Record<string, "accepted" | "rejected" | "pending">>({});
   const [edited, setEdited] = useState<Record<string, string>>({});
+  const [previous, setPrevious] = useState<PrevTailored[]>([]);
+
+  const loadPrevious = async (id: string) => {
+    const { data } = await supabase
+      .from("tailored_resumes")
+      .select("id, created_at, tailored_text")
+      .eq("job_id", id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    setPrevious((data ?? []) as PrevTailored[]);
+  };
 
   useEffect(() => {
     if (!jobId) return;
@@ -30,6 +48,7 @@ export default function Tailor() {
       ]);
       if (j) setJob(j as Job);
       if (s) setBaseResume(s.base_resume ?? "");
+      await loadPrevious(jobId);
       setLoading(false);
     })();
   }, [jobId]);
@@ -87,7 +106,10 @@ export default function Tailor() {
       accepted_suggestions: accepted,
     });
     if (error) toast.error(error.message);
-    else toast.success("Tailored resume saved");
+    else {
+      toast.success("Tailored resume saved");
+      await loadPrevious(jobId);
+    }
   };
 
   if (loading) {
@@ -116,16 +138,22 @@ export default function Tailor() {
       <header className="border-b border-border bg-background sticky top-0 z-10">
         <div className="px-8 py-4 flex items-center justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex-1">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="-ml-2 mb-1">
-              <ArrowLeft className="h-4 w-4 mr-1" /> Job Feed
-            </Button>
-            <h1 className="text-xl font-semibold truncate">{job.title}</h1>
+            <div className="flex items-center gap-3 text-xs">
+              <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="-ml-2 h-7">
+                <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Job Feed
+              </Button>
+              <span className="text-muted-foreground">/</span>
+              <Link to="/tailor" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
+                <FileText className="h-3.5 w-3.5" /> Edit master resume
+              </Link>
+            </div>
+            <h1 className="text-xl font-semibold truncate mt-1">{job.title}</h1>
             <p className="text-sm text-muted-foreground truncate">
               {job.company} {job.location ? `• ${job.location}` : ""}
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={save}>
+            <Button variant="outline" onClick={save} disabled={suggestions.length === 0}>
               <Save className="h-4 w-4 mr-2" /> Save
             </Button>
             <Button variant="outline" onClick={() => window.print()}>
@@ -171,12 +199,24 @@ export default function Tailor() {
         {/* Right: suggestions */}
         <div className="space-y-4">
           {suggestions.length === 0 ? (
-            <Card className="p-12 text-center">
+            <Card className="p-8 text-center">
               <Wand2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-              <h3 className="font-semibold mb-1">No suggestions yet</h3>
-              <p className="text-sm text-muted-foreground">
-                Click <strong>Generate Suggestions</strong> to tailor your resume.
+              <h3 className="font-semibold mb-1">Ready to tailor</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                {baseResume.trim()
+                  ? "Generate AI suggestions to align your resume with this role."
+                  : "Add your master resume in the Tailor tab first."}
               </p>
+              {baseResume.trim() ? (
+                <Button onClick={generate} disabled={generating}>
+                  {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
+                  Generate Suggestions
+                </Button>
+              ) : (
+                <Button asChild variant="outline">
+                  <Link to="/tailor"><FileText className="h-4 w-4 mr-2" /> Edit master resume</Link>
+                </Button>
+              )}
             </Card>
           ) : (
             suggestions.map((s) => {
@@ -238,7 +278,7 @@ export default function Tailor() {
 
       {/* Final preview (also the printable target) */}
       {suggestions.length > 0 && (
-        <div className="px-8 pb-12">
+        <div className="px-8 pb-6">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Final Preview</CardTitle>
@@ -247,6 +287,29 @@ export default function Tailor() {
               <pre className="resume-print whitespace-pre-wrap text-sm font-mono leading-relaxed">
                 {finalResume}
               </pre>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {previous.length > 0 && (
+        <div className="px-8 pb-12">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Saved versions for this job</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {previous.map((p) => (
+                <details key={p.id} className="border border-border rounded-md">
+                  <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
+                    <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
+                  </summary>
+                  <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
+                    {p.tailored_text}
+                  </pre>
+                </details>
+              ))}
             </CardContent>
           </Card>
         </div>

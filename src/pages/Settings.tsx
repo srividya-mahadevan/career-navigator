@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Loader2, Save, ShieldAlert } from "lucide-react";
+import { Loader2, Save, PlugZap } from "lucide-react";
 import type { Settings as SettingsRow } from "@/lib/types";
 
 const empty: SettingsRow = {
@@ -27,6 +27,29 @@ export default function Settings() {
   const [data, setData] = useState<SettingsRow>(empty);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  const testApify = async () => {
+    if (!data.apify_token) {
+      toast.error("Add your Apify token first");
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await fetch(
+        `https://api.apify.com/v2/users/me?token=${encodeURIComponent(data.apify_token)}`,
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json();
+      const username = body?.data?.username ?? "ok";
+      toast.success(`Apify connected as ${username}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Connection failed";
+      toast.error(`Apify connection failed: ${msg}`);
+    } finally {
+      setTesting(false);
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -104,13 +127,19 @@ export default function Settings() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="apify">Apify API Token</Label>
-              <Input
-                id="apify"
-                type="password"
-                value={data.apify_token ?? ""}
-                onChange={(e) => setData({ ...data, apify_token: e.target.value })}
-                placeholder="apify_api_..."
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="apify"
+                  type="password"
+                  value={data.apify_token ?? ""}
+                  onChange={(e) => setData({ ...data, apify_token: e.target.value })}
+                  placeholder="apify_api_..."
+                />
+                <Button variant="outline" onClick={testApify} disabled={testing || !data.apify_token}>
+                  {testing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <PlugZap className="h-4 w-4 mr-2" />}
+                  Test
+                </Button>
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="actor">Apify Actor ID</Label>
@@ -151,17 +180,9 @@ export default function Settings() {
           </CardContent>
         </Card>
 
-        <Card className="border-warning/40 bg-warning/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldAlert className="h-4 w-4 text-warning" />
-              Single-user mode
-            </CardTitle>
-            <CardDescription>
-              This workspace has no login. Anyone with the URL can read/write your settings and jobs. Keep the URL private.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <p className="text-xs text-muted-foreground">
+          Single-user workspace — anyone with this URL can read and edit your data. Keep the URL private.
+        </p>
 
         <div className="flex justify-end sticky bottom-4">
           <Button onClick={save} disabled={saving} size="lg" className="shadow-lg">
