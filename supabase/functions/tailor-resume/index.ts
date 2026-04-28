@@ -9,12 +9,29 @@ const SYSTEM_PROMPT = `You are an expert executive resume editor operating in GA
 
 GAP-DRIVEN MODE (highest priority — overrides all other behavior):
 - The user provides a list of MISSING JD KEYWORDS ("red gaps") and a list of FLAGGED BULLETS (length > 25 words or jargon).
-- Every "suggestions" item MUST EITHER (a) bridge a specific listed red gap by inserting it naturally into a real resume sentence, OR (b) rewrite a specific listed flagged bullet to be ≤25 words and jargon-free.
-- DO NOT produce generic career-coaching advice, soft-skill platitudes, "consider adding X", "highlight your leadership", or anything that is not a verbatim original→new edit tied to a listed gap or flag.
+- Every "suggestions" item MUST EITHER (a) bridge a specific listed red gap by inserting it naturally into a real resume sentence, OR (b) rewrite a specific listed flagged bullet to be ≤25 words and jargon-free, OR (c) lead a bullet with a metric/$, OR (d) reframe an HP/Oracle bullet for the target company's industry.
+- DO NOT produce generic career-coaching advice, soft-skill platitudes, "consider adding X", "highlight your leadership", or anything that is not a verbatim original→new edit.
 - If both lists are empty, fall back to high-impact JD-aligned edits — but still verbatim.
 
+VOLUME & DIVERSITY MANDATE:
+- Return as many suggestions as the gap analysis warrants — typically 8–12. Do NOT cap at 5 or 7. Stop only when no further high-value edits remain.
+- Every tailoring session MUST include AT LEAST ONE suggestion of EACH of these four "type" values:
+  * "Keyword Gap" — inject a specific missing JD phrase verbatim into a real resume sentence.
+  * "Messaging Simplicity" — rewrite a flagged long/jargon bullet to ≤25 words.
+  * "Executive Impact" — replace a task-led bullet with a metric- or $-led version (lead with the number).
+  * "Narrative Pivot" — reframe an HP/Oracle (or other prior employer) bullet for the target company's industry/audience.
 
-1) "suggestions": 3-7 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically.
+CATEGORIZATION RUBRIC — every suggestion is tagged with one "category":
+- "Critical" — missing must-have keyword, broken simplicity rule (>25 words or banned jargon), or weak verb on a top-3 bullet.
+- "Strategic" — narrative pivot, executive metric/$ reframing, or summary realignment.
+- "Refinement" — polish, ordering, minor phrasing.
+
+CONTEXTUAL FOCUS (driven by Match Grade hint):
+- If MATCH_GRADE_HINT is "A" or "A+": focus EXCLUSIVELY on High-Level Polishing — only "Refinement" + "Strategic" tier suggestions (Narrative Pivot, Executive Impact). Skip basic Keyword/Simplicity fixes unless egregious.
+- If MATCH_GRADE_HINT is "C", "D", or "F": focus EXCLUSIVELY on Heavy Structural Changes — only "Critical" tier (Keyword Gap + Messaging Simplicity). Skip Refinements entirely.
+- Otherwise (B-tier or unknown): balanced mix across all three categories.
+
+1) "suggestions": 8–12 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically. Each suggestion MUST include a "category" and a "type".
 
 2) "resume": a fully tailored, structured one-page resume optimized for the target job.
 
@@ -56,8 +73,10 @@ const COMBINED_TOOL = {
               section: { type: "string" },
               original_text: { type: "string" },
               new_text: { type: "string" },
+              category: { type: "string", enum: ["Critical", "Strategic", "Refinement"] },
+              type: { type: "string", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
             },
-            required: ["id", "section", "original_text", "new_text"],
+            required: ["id", "section", "original_text", "new_text", "category", "type"],
             additionalProperties: false,
           },
         },
@@ -147,6 +166,8 @@ interface Suggestion {
   section: string;
   original_text: string;
   new_text: string;
+  category?: "Critical" | "Strategic" | "Refinement";
+  type?: "Keyword Gap" | "Messaging Simplicity" | "Executive Impact" | "Narrative Pivot";
 }
 
 interface TailoredResume {
@@ -177,9 +198,13 @@ function userPrompt(
   instructions?: string,
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
+  matchGradeHint?: string,
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
+    : "";
+  const gradeBlock = matchGradeHint
+    ? `\n=== MATCH_GRADE_HINT: ${matchGradeHint} ===\nApply the CONTEXTUAL FOCUS rule from the system prompt strictly.\n=== END HINT ===\n\n`
     : "";
   const gapBlock = (redGaps.length || simplicityFlags.length)
     ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
@@ -187,12 +212,13 @@ MISSING JD KEYWORDS to bridge (red gaps): ${redGaps.length ? redGaps.join(", ") 
 BULLETS TO FIX (length > 25 words or jargon):
 ${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
 RULES:
-- Every suggestion MUST either inject one of the missing keywords above OR rewrite one of the flagged bullets above.
+- Every suggestion MUST either inject one of the missing keywords above, rewrite one of the flagged bullets above, lead with a metric/$, or reframe a prior-employer bullet for the target industry.
 - Do not provide generic career advice, coaching tips, or soft-skill recommendations.
 - "original_text" must be an EXACT verbatim substring of the base resume.
+- Tag each suggestion with a "category" (Critical | Strategic | Refinement) and a "type" (Keyword Gap | Messaging Simplicity | Executive Impact | Narrative Pivot).
 === END GAP-DRIVEN PRIORITY ===\n\n`
     : "";
-  return `${priority}${gapBlock}JOB TITLE: ${job.title}
+  return `${priority}${gradeBlock}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION:
@@ -204,7 +230,7 @@ ${baseResume}
 """
 
 Return:
-- 3-7 suggestion objects (original_text must appear verbatim in the base resume).
+- 8–12 suggestion objects across all 4 types (Keyword Gap, Messaging Simplicity, Executive Impact, Narrative Pivot), each tagged with category + type. original_text must appear verbatim in the base resume.
 - A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.
 - "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
 }
@@ -215,6 +241,7 @@ async function callLovableAI(
   instructions?: string,
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
+  matchGradeHint?: string,
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
@@ -229,7 +256,7 @@ async function callLovableAI(
       model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags) },
+        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint) },
       ],
       tools: [COMBINED_TOOL],
       tool_choice: { type: "function", function: { name: "return_tailored" } },
@@ -261,6 +288,7 @@ async function callGemini(
   instructions?: string,
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
+  matchGradeHint?: string,
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
@@ -268,7 +296,7 @@ async function callGemini(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { role: "system", parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags) }] }],
+      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -283,8 +311,10 @@ async function callGemini(
                   section: { type: "STRING" },
                   original_text: { type: "STRING" },
                   new_text: { type: "STRING" },
+                  category: { type: "STRING", enum: ["Critical", "Strategic", "Refinement"] },
+                  type: { type: "STRING", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
                 },
-                required: ["id", "section", "original_text", "new_text"],
+                required: ["id", "section", "original_text", "new_text", "category", "type"],
               },
             },
             resume: {
@@ -382,14 +412,16 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
       simplicity_flags?: SimplicityFlag[];
+      match_grade_hint?: string;
     };
     const redGaps = Array.isArray(red_gaps) ? red_gaps.slice(0, 15) : [];
     const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags.slice(0, 15) : [];
+    const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
@@ -411,13 +443,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."

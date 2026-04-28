@@ -36,6 +36,31 @@ interface PrevTailored {
 const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
 const LINE_HEIGHT_PX = 18;
 
+const QUICK_JARGON = [
+  "synergy","leverage","holistic","ideate","paradigm","robust","seamless",
+  "mission-critical","best-in-class","thought leader","drive value","north star","stakeholder alignment",
+];
+function quickGrade(jd: string, resume: TailoredResume): string {
+  const hits = compareToResume(jd, resume, 25);
+  const present = hits.filter((h) => h.status === "present").length;
+  const partial = hits.filter((h) => h.status === "partial").length;
+  const kw = hits.length ? (present + 0.5 * partial) / hits.length : 1;
+  const bullets = resume.experience.flatMap((r) => r.bullets);
+  const issues = bullets.filter(
+    (b) => b.trim().split(/\s+/).length > 25 || QUICK_JARGON.some((j) => b.toLowerCase().includes(j)),
+  ).length;
+  const sim = bullets.length ? Math.max(0, 1 - issues / bullets.length) : 1;
+  const score = Math.round(100 * (0.7 * kw + 0.3 * sim));
+  if (score >= 97) return "A+";
+  if (score >= 93) return "A";
+  if (score >= 87) return "B+";
+  if (score >= 80) return "B";
+  if (score >= 73) return "C+";
+  if (score >= 65) return "C";
+  if (score >= 55) return "D";
+  return "F";
+}
+
 const formatWorkType = (wt?: string | null) => {
   if (!wt) return null;
   const lc = wt.toLowerCase();
@@ -64,6 +89,7 @@ export default function Tailor() {
   const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
   const [atsView, setAtsView] = useState(false);
   const [appliedInstructions, setAppliedInstructions] = useState<string>("");
+  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
@@ -100,6 +126,7 @@ export default function Tailor() {
       setBaseResume(s?.base_resume ?? "");
       // Reset per-job state
       setSuggestions([]);
+      setShowAllSuggestions(false);
       setResume(null);
       setDecisions({});
       setEdited({});
@@ -128,6 +155,11 @@ export default function Tailor() {
         ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
         : [];
       const simplicityFlags = resume ? computeFlags(resume) : [];
+      // Compute a match-grade hint from the current resume so the AI can switch
+      // between Heavy Structural Changes (low grade) and High-Level Polishing (A/A+).
+      const matchGradeHint = resume && job.description
+        ? quickGrade(job.description, resume)
+        : undefined;
       const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
         body: {
@@ -135,6 +167,7 @@ export default function Tailor() {
           instructions: trimmedInstr || undefined,
           red_gaps: redGaps,
           simplicity_flags: simplicityFlags,
+          match_grade_hint: matchGradeHint,
         },
       });
       if (error) throw error;
@@ -470,66 +503,143 @@ export default function Tailor() {
                   )}
                 </div>
               ) : (
-                suggestions.map((s) => {
-                  const state = decisions[s.id] ?? "pending";
+                (() => {
+                  const CATS: Array<"Critical" | "Strategic" | "Refinement"> = ["Critical", "Strategic", "Refinement"];
+                  const catStyle: Record<string, { dot: string; pill: string; label: string }> = {
+                    Critical:   { dot: "bg-red-500",   pill: "bg-red-50 text-red-700 border-red-200",       label: "text-red-700" },
+                    Strategic:  { dot: "bg-blue-500",  pill: "bg-blue-50 text-blue-700 border-blue-200",    label: "text-blue-700" },
+                    Refinement: { dot: "bg-slate-400", pill: "bg-slate-50 text-slate-700 border-slate-200", label: "text-slate-700" },
+                  };
+                  const typeStyle: Record<string, string> = {
+                    "Keyword Gap":          "bg-amber-50 text-amber-800 border-amber-200",
+                    "Messaging Simplicity": "bg-violet-50 text-violet-800 border-violet-200",
+                    "Executive Impact":     "bg-emerald-50 text-emerald-800 border-emerald-200",
+                    "Narrative Pivot":      "bg-indigo-50 text-indigo-800 border-indigo-200",
+                  };
+                  const grouped: Record<string, Suggestion[]> = { Critical: [], Strategic: [], Refinement: [] };
+                  suggestions.forEach((s) => {
+                    const c = (s.category && grouped[s.category]) ? s.category : "Refinement";
+                    grouped[c].push(s);
+                  });
+                  // Ordered list (Critical → Strategic → Refinement)
+                  const ordered = CATS.flatMap((c) => grouped[c].map((s) => ({ s, c })));
+                  const COLLAPSED = 6;
+                  const isLong = ordered.length > COLLAPSED;
+                  const visible = isLong && !showAllSuggestions ? ordered.slice(0, COLLAPSED) : ordered;
+                  // Re-group the visible slice for rendering with section headers
+                  const visibleByCat: Record<string, Array<{ s: Suggestion; c: string }>> = { Critical: [], Strategic: [], Refinement: [] };
+                  visible.forEach((x) => visibleByCat[x.c].push(x));
+
                   return (
-                    <div
-                      key={s.id}
-                      className={cn(
-                        "rounded-lg border bg-card p-3 transition-colors",
-                        state === "rejected" && "opacity-60",
-                      )}
-                    >
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
-                          {s.section}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
-                            className={cn(
-                              "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
-                              state === "accepted"
-                                ? "bg-green-600 border-green-600 text-white"
-                                : "border-green-200 text-green-600 hover:bg-green-50",
-                            )}
-                            aria-label="Accept suggestion"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
-                            className={cn(
-                              "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
-                              state === "rejected"
-                                ? "bg-red-600 border-red-600 text-white"
-                                : "border-red-200 text-red-600 hover:bg-red-50",
-                            )}
-                            aria-label="Reject suggestion"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="rounded-md bg-red-50 text-red-900/80 px-3 py-2 text-sm line-through whitespace-pre-wrap mb-2">
-                        {s.original_text}
-                      </div>
+                    <>
                       <div
-                        contentEditable
-                        suppressContentEditableWarning
-                        onBlur={(e) => {
-                          const next = e.currentTarget.innerText.trim();
-                          setEdited((m) => ({ ...m, [s.id]: next }));
-                        }}
-                        className="rounded-md bg-green-50 text-green-900 px-3 py-2 text-sm whitespace-pre-wrap outline-none focus:ring-2 focus:ring-green-300"
+                        className={cn(
+                          "space-y-4 pr-1",
+                          isLong && showAllSuggestions && "max-h-[640px] overflow-y-auto",
+                        )}
                       >
-                        {edited[s.id] ?? s.new_text}
+                        {CATS.map((cat) => {
+                          const items = visibleByCat[cat];
+                          if (!items.length) return null;
+                          const totalInCat = grouped[cat].length;
+                          const cs = catStyle[cat];
+                          return (
+                            <div key={cat} className="space-y-2">
+                              <div className="flex items-center gap-2">
+                                <span className={cn("h-1.5 w-1.5 rounded-full", cs.dot)} />
+                                <span className={cn("text-[10px] font-semibold tracking-widest uppercase", cs.label)}>
+                                  {cat}
+                                </span>
+                                <span className={cn("text-[10px] rounded-full border px-1.5 py-0.5 font-medium", cs.pill)}>
+                                  {totalInCat}
+                                </span>
+                              </div>
+                              {items.map(({ s }) => {
+                                const state = decisions[s.id] ?? "pending";
+                                return (
+                                  <div
+                                    key={s.id}
+                                    className={cn(
+                                      "rounded-lg border bg-card p-3 transition-colors",
+                                      state === "rejected" && "opacity-60",
+                                    )}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase truncate">
+                                          {s.section}
+                                        </span>
+                                        {s.type && (
+                                          <span className={cn("text-[10px] rounded-full border px-1.5 py-0.5 font-medium whitespace-nowrap", typeStyle[s.type] ?? "bg-slate-50 text-slate-700 border-slate-200")}>
+                                            {s.type}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
+                                          className={cn(
+                                            "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
+                                            state === "accepted"
+                                              ? "bg-green-600 border-green-600 text-white"
+                                              : "border-green-200 text-green-600 hover:bg-green-50",
+                                          )}
+                                          aria-label="Accept suggestion"
+                                        >
+                                          <Check className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
+                                          className={cn(
+                                            "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
+                                            state === "rejected"
+                                              ? "bg-red-600 border-red-600 text-white"
+                                              : "border-red-200 text-red-600 hover:bg-red-50",
+                                          )}
+                                          aria-label="Reject suggestion"
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <div className="rounded-md bg-red-50 text-red-900/80 px-3 py-2 text-sm line-through whitespace-pre-wrap mb-2">
+                                      {s.original_text}
+                                    </div>
+                                    <div
+                                      contentEditable
+                                      suppressContentEditableWarning
+                                      onBlur={(e) => {
+                                        const next = e.currentTarget.innerText.trim();
+                                        setEdited((m) => ({ ...m, [s.id]: next }));
+                                      }}
+                                      className="rounded-md bg-green-50 text-green-900 px-3 py-2 text-sm whitespace-pre-wrap outline-none focus:ring-2 focus:ring-green-300"
+                                    >
+                                      {edited[s.id] ?? s.new_text}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
                       </div>
-                    </div>
+                      {isLong && (
+                        <div className="pt-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            onClick={() => setShowAllSuggestions((v) => !v)}
+                          >
+                            {showAllSuggestions ? "Show less" : `Show all (${ordered.length})`}
+                          </Button>
+                        </div>
+                      )}
+                    </>
                   );
-                })
+                })()
               )}
             </CardContent>
             </Card>
