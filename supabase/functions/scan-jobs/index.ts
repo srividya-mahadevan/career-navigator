@@ -165,7 +165,7 @@ Deno.serve(async (req) => {
       const input: Record<string, unknown> = {
         title: b.title,
         location: b.location,
-        datePosted: "r86400",
+        // No datePosted limit — UI handles date filtering so we can pull a wider history.
         limit: 25,
         proxy: { useApifyProxy: true },
       };
@@ -208,9 +208,46 @@ Deno.serve(async (req) => {
       console.log(`[scan-jobs] sample dropped titles: ${droppedSamples.join(" | ")}`);
     }
 
+    // BOUNCER: location/work-type rules.
+    //  - Remote → ACCEPT (search already restricted to US/Canada)
+    //  - Hybrid/On-site → ACCEPT only if location contains a GTA token
+    //  - Unknown work-type → fall back to scope === "local_gta" only (safer default)
+    const GTA_TOKENS = ["toronto", "greater toronto", "gta", "mississauga"];
+    const inGTA = (loc: string | null) =>
+      !!loc && GTA_TOKENS.some((t) => loc.toLowerCase().includes(t));
+    const kindOf = (wt: string | null): "remote" | "hybrid" | "onsite" | "unknown" => {
+      const w = (wt ?? "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (w.includes("remote")) return "remote";
+      if (w.includes("hybrid")) return "hybrid";
+      if (w.includes("onsite") || w.includes("on-site") || w === "office") return "onsite";
+      return "unknown";
+    };
+    const bouncerDropped: string[] = [];
+    const bounced = strict.filter((r) => {
+      const kind = kindOf(r.work_type);
+      let keep = false;
+      if (kind === "remote") keep = true;
+      else if (kind === "hybrid" || kind === "onsite") keep = inGTA(r.location);
+      else keep = r.scope === "local_gta" && inGTA(r.location);
+      if (!keep && bouncerDropped.length < 10) {
+        bouncerDropped.push(`${r.title} @ ${r.location ?? "?"} [${r.work_type ?? "?"}]`);
+      }
+      return keep;
+    });
+    console.log(`[scan-jobs] bouncer dropped ${strict.length - bounced.length} of ${strict.length} rows`);
+    if (bouncerDropped.length) {
+      console.log(`[scan-jobs] sample bouncer rejects: ${bouncerDropped.join(" | ")}`);
+    }
+
+    // Re-derive scope after the bouncer so GTA-token locations are tagged local_gta.
+    const rescoped = bounced.map((r) => ({
+      ...r,
+      scope: (inGTA(r.location) ? "local_gta" : "remote_na") as "local_gta" | "remote_na",
+    }));
+
     // Dedupe by URL within this batch (last wins)
     const byUrl = new Map<string, NonNullable<ReturnType<typeof toRow>>>();
-    for (const r of strict) byUrl.set(r.url, r);
+    for (const r of rescoped) byUrl.set(r.url, r);
     const rows = Array.from(byUrl.values());
 
     // Find which URLs already exist so we count truly-new vs duplicates
@@ -234,6 +271,7 @@ Deno.serve(async (req) => {
     const counts = {
       total_scraped: beforeStrict,
       after_strict: strict.length,
+      after_bouncer: bounced.length,
       remote_na: {
         new: truly_new.filter((r) => r.scope === "remote_na").length,
         total: rows.filter((r) => r.scope === "remote_na").length,

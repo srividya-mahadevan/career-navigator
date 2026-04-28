@@ -172,24 +172,28 @@ export default function Tailor() {
     );
   }
 
+  const pendingCount = suggestions.filter((s) => (decisions[s.id] ?? "pending") === "pending").length;
+
   return (
     <div className="flex-1 overflow-auto">
       <header className="border-b border-border bg-background sticky top-0 z-10">
         <div className="px-8 py-4 flex items-center justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-3 text-xs">
-              <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="-ml-2 h-7">
-                <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Job Feed
-              </Button>
-              <span className="text-muted-foreground">/</span>
-              <Link to="/tailor" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
-                <FileText className="h-3.5 w-3.5" /> Edit master resume
-              </Link>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <button onClick={() => navigate("/")} className="hover:text-foreground">Job Feed</button>
+              <span>/</span>
+              <span className="text-foreground font-medium truncate">{job.title}</span>
+              {job.company && <><span>—</span><span className="truncate">{job.company}</span></>}
             </div>
-            <h1 className="text-xl font-semibold truncate mt-1">{job.title}</h1>
-            <p className="text-sm text-muted-foreground truncate">
-              {job.company} {job.location ? `• ${job.location}` : ""}
-            </p>
+            <h1 className="text-xl font-bold truncate mt-1">{job.title}</h1>
+            <div className="text-sm text-muted-foreground truncate flex items-center gap-2 flex-wrap">
+              <span>{job.company}{job.location ? ` • ${job.location}` : ""}</span>
+              {pendingCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 text-warning px-2 py-0.5 text-[11px] font-medium">
+                  <Loader2 className="h-3 w-3" /> {pendingCount} suggestion{pendingCount === 1 ? "" : "s"} pending
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex gap-2 flex-wrap">
             <Button variant="outline" onClick={save} disabled={!resume}>
@@ -201,7 +205,7 @@ export default function Tailor() {
             <Button variant="outline" onClick={exportDocx} disabled={!resume}>
               <FileDown className="h-4 w-4 mr-2" /> DOCX
             </Button>
-            <Button onClick={generate} disabled={generating}>
+            <Button onClick={generate} disabled={generating} className="rounded-full">
               {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
               {resume ? "Regenerate" : "Generate Tailored Resume"}
             </Button>
