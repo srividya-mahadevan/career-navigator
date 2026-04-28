@@ -311,8 +311,10 @@ async function callGemini(
                   section: { type: "STRING" },
                   original_text: { type: "STRING" },
                   new_text: { type: "STRING" },
+                  category: { type: "STRING", enum: ["Critical", "Strategic", "Refinement"] },
+                  type: { type: "STRING", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
                 },
-                required: ["id", "section", "original_text", "new_text"],
+                required: ["id", "section", "original_text", "new_text", "category", "type"],
               },
             },
             resume: {
