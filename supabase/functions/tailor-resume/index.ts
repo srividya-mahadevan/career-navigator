@@ -198,9 +198,13 @@ function userPrompt(
   instructions?: string,
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
+  matchGradeHint?: string,
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
+    : "";
+  const gradeBlock = matchGradeHint
+    ? `\n=== MATCH_GRADE_HINT: ${matchGradeHint} ===\nApply the CONTEXTUAL FOCUS rule from the system prompt strictly.\n=== END HINT ===\n\n`
     : "";
   const gapBlock = (redGaps.length || simplicityFlags.length)
     ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
@@ -208,12 +212,13 @@ MISSING JD KEYWORDS to bridge (red gaps): ${redGaps.length ? redGaps.join(", ") 
 BULLETS TO FIX (length > 25 words or jargon):
 ${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
 RULES:
-- Every suggestion MUST either inject one of the missing keywords above OR rewrite one of the flagged bullets above.
+- Every suggestion MUST either inject one of the missing keywords above, rewrite one of the flagged bullets above, lead with a metric/$, or reframe a prior-employer bullet for the target industry.
 - Do not provide generic career advice, coaching tips, or soft-skill recommendations.
 - "original_text" must be an EXACT verbatim substring of the base resume.
+- Tag each suggestion with a "category" (Critical | Strategic | Refinement) and a "type" (Keyword Gap | Messaging Simplicity | Executive Impact | Narrative Pivot).
 === END GAP-DRIVEN PRIORITY ===\n\n`
     : "";
-  return `${priority}${gapBlock}JOB TITLE: ${job.title}
+  return `${priority}${gradeBlock}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION:
@@ -225,7 +230,7 @@ ${baseResume}
 """
 
 Return:
-- 3-7 suggestion objects (original_text must appear verbatim in the base resume).
+- 8–12 suggestion objects across all 4 types (Keyword Gap, Messaging Simplicity, Executive Impact, Narrative Pivot), each tagged with category + type. original_text must appear verbatim in the base resume.
 - A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.
 - "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
 }
