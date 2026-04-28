@@ -404,6 +404,15 @@ export default function Tailor() {
 
           {/* AI Suggestions */}
           <div className="space-y-4">
+            {appliedInstructions && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-900 flex items-start gap-2 sticky top-[88px] z-[5] no-print">
+                <Sparkles className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-600" />
+                <div>
+                  <span className="font-semibold">Lens used: </span>
+                  <span>{appliedInstructions}</span>
+                </div>
+              </div>
+            )}
             <Card className="rounded-xl">
               <CardHeader className="pb-3">
                 <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
