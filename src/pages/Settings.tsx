@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Loader2, Save, ShieldAlert } from "lucide-react";
+import { Loader2, Save, PlugZap } from "lucide-react";
 import type { Settings as SettingsRow } from "@/lib/types";
 
 const empty: SettingsRow = {
