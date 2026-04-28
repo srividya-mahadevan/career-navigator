@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save } from "lucide-react";
+import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+interface PrevTailored {
+  id: string;
+  created_at: string;
+  tailored_text: string;
+}
 
 export default function Tailor() {
   const { jobId } = useParams<{ jobId: string }>();
