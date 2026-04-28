@@ -26,18 +26,25 @@ interface ApifyJob {
 const norm = (s?: string) => (s ?? "").toString().trim();
 
 async function runApify(token: string, actorId: string, input: unknown): Promise<ApifyJob[]> {
-  const url = `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=120`;
-  const res = await fetch(url, {
+  const url = `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=60`;
+  const fetchPromise = fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+  const res = await Promise.race([
+    fetchPromise,
+    new Promise<Response>((_, reject) =>
+      setTimeout(() => reject(new Error("Apify call timed out after 60s")), 60_000)
+    ),
+  ]);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`Apify call failed (${res.status}): ${text.slice(0, 500)}`);
   }
   return (await res.json()) as ApifyJob[];
 }
+
 
 const WORK_TYPE_CODES: Record<string, string> = {
   remote: "2",
