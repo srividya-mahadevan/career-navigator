@@ -39,6 +39,25 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
   return (await res.json()) as ApifyJob[];
 }
 
+function buildLinkedInUrl(opts: {
+  title: string;
+  location: string;
+  geoId?: string;
+  remote?: boolean;
+}): string {
+  const cleanTitle = opts.title.trim().replace(/["']/g, "");
+  const keywords = `"${cleanTitle}"`;
+  const params = new URLSearchParams({
+    keywords,
+    location: opts.location,
+    f_TPR: "r86400",
+    sortBy: "DD",
+  });
+  if (opts.remote) params.set("f_WT", "2");
+  if (opts.geoId) params.set("geoId", opts.geoId);
+  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+}
+
 function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
   const url = norm(item.link || item.url || item.jobUrl);
   if (!url) return null;
@@ -98,63 +117,52 @@ Deno.serve(async (req) => {
     let failures = 0;
     let lastError = "";
 
-    for (const title of titles) {
-      // Filter 1: Remote NA
+    const runBranch = async (
+      title: string,
+      scope: "remote_na" | "local_gta",
+      url: string,
+    ) => {
       try {
-        const remoteItems = await runApify(settings.apify_token, settings.apify_actor_id, {
-          searchQuery: title,
-          keyword: title,
-          locationName: "United States,Canada",
-          location: "United States",
-          country: "US",
-          workType: "2", // LinkedIn: 2 = Remote
-          remoteFilter: "remote",
-          publishedAt: "r86400",
-          f_TPR: "r86400",
-          datePosted: "r86400",
-          rows: 40,
+        console.log(`[scan-jobs] ${scope} "${title}" → ${url}`);
+        const items = await runApify(settings.apify_token, settings.apify_actor_id, {
+          urls: [url],
           count: 40,
-          maxItems: 40,
           proxy: { useApifyProxy: true },
         });
-        for (const item of remoteItems) {
-          const row = toRow(item, "remote_na");
+        console.log(`[scan-jobs] ${scope} "${title}" returned ${items.length} items`);
+        for (const item of items) {
+          const row = toRow(item, scope);
           if (row) allRows.push(row);
         }
       } catch (e) {
         failures++;
         lastError = e instanceof Error ? e.message : String(e);
-        console.error(`Remote NA scrape failed for "${title}":`, e);
+        console.error(`${scope} scrape failed for "${title}":`, e);
       }
       attempts++;
+    };
 
-      // Filter 2: Local GTA hybrid/onsite
-      try {
-        const gtaItems = await runApify(settings.apify_token, settings.apify_actor_id, {
-          searchQuery: title,
-          keyword: title,
-          locationName: "Greater Toronto Area, Canada",
-          location: "Greater Toronto Area",
-          country: "CA",
-          // No workType / remoteFilter — include Remote, Hybrid, and On-site
-          publishedAt: "r86400",
-          f_TPR: "r86400",
-          datePosted: "r86400",
-          rows: 40,
-          count: 40,
-          maxItems: 40,
-          proxy: { useApifyProxy: true },
-        });
-        for (const item of gtaItems) {
-          const row = toRow(item, "local_gta");
-          if (row) allRows.push(row);
-        }
-      } catch (e) {
-        failures++;
-        lastError = e instanceof Error ? e.message : String(e);
-        console.error(`Local GTA scrape failed for "${title}":`, e);
-      }
-      attempts++;
+    for (const rawTitle of titles) {
+      const title = (rawTitle ?? "").trim();
+      if (!title) continue;
+
+      // Remote NA: US + Canada, Remote only
+      await runBranch(title, "remote_na", buildLinkedInUrl({
+        title,
+        location: "United States",
+        remote: true,
+      }));
+      await runBranch(title, "remote_na", buildLinkedInUrl({
+        title,
+        location: "Canada",
+        remote: true,
+      }));
+
+      // Local GTA: any work type
+      await runBranch(title, "local_gta", buildLinkedInUrl({
+        title,
+        location: "Greater Toronto Area, Canada",
+      }));
     }
 
     if (attempts > 0 && failures === attempts) {
