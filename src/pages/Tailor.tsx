@@ -278,7 +278,7 @@ export default function Tailor() {
 
       {/* Final preview (also the printable target) */}
       {suggestions.length > 0 && (
-        <div className="px-8 pb-12">
+        <div className="px-8 pb-6">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Final Preview</CardTitle>
@@ -287,6 +287,29 @@ export default function Tailor() {
               <pre className="resume-print whitespace-pre-wrap text-sm font-mono leading-relaxed">
                 {finalResume}
               </pre>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {previous.length > 0 && (
+        <div className="px-8 pb-12">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Saved versions for this job</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {previous.map((p) => (
+                <details key={p.id} className="border border-border rounded-md">
+                  <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
+                    <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                    <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
+                  </summary>
+                  <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
+                    {p.tailored_text}
+                  </pre>
+                </details>
+              ))}
             </CardContent>
           </Card>
         </div>
