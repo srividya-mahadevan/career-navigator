@@ -140,23 +140,11 @@ const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, ed
               <div className="r-role-head">
                 <div className="r-role-left">
                   {T(role.title, (v) => updateExp(i, { title: v }), { placeholder: "Title" })}
-                  {(role.company || editable) && (
-                    <>
-                      {", "}
-                      {T(role.company, (v) => updateExp(i, { company: v }), { placeholder: "Company" })}
-                    </>
-                  )}
                 </div>
                 <div className="r-role-right">
                   {T(role.start, (v) => updateExp(i, { start: v }), { placeholder: "Start" })}
                   {" – "}
                   {T(role.end, (v) => updateExp(i, { end: v }), { placeholder: "End" })}
-                  {(role.location || editable) && (
-                    <>
-                      {" • "}
-                      {T(role.location ?? "", (v) => updateExp(i, { location: v || undefined }), { placeholder: "Location" })}
-                    </>
-                  )}
                   {editable && (
                     <button type="button" className="r-remove" onClick={() => removeExp(i)} aria-label="Remove role">
                       <Trash2 className="h-3 w-3" />
@@ -164,6 +152,17 @@ const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, ed
                   )}
                 </div>
               </div>
+              {(role.company || role.location || editable) && (
+                <div className="r-role-sub">
+                  {T(role.company, (v) => updateExp(i, { company: v }), { placeholder: "Company" })}
+                  {(role.location || editable) && (
+                    <>
+                      {" · "}
+                      {T(role.location ?? "", (v) => updateExp(i, { location: v || undefined }), { placeholder: "Location" })}
+                    </>
+                  )}
+                </div>
+              )}
               <ul>
                 {role.bullets.map((b, j) => (
                   <li key={j} className="group/bullet">
