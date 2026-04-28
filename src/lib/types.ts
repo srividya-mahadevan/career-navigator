@@ -16,11 +16,20 @@ export interface Job {
   created_at: string;
 }
 
+export type SuggestionCategory = "Critical" | "Strategic" | "Refinement";
+export type SuggestionType =
+  | "Keyword Gap"
+  | "Messaging Simplicity"
+  | "Executive Impact"
+  | "Narrative Pivot";
+
 export interface Suggestion {
   id: string;
   section: string;
   original_text: string;
   new_text: string;
+  category?: SuggestionCategory;
+  type?: SuggestionType;
 }
 
 export interface ResumeHeader {
