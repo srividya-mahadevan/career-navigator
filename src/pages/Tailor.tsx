@@ -638,8 +638,16 @@ export default function Tailor() {
                 {previous.map((p) => (
                   <details key={p.id} className="border border-border rounded-md">
                     <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
-                      <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
-                      <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="shrink-0">Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                        {p.live_instructions && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 text-[11px] font-medium truncate max-w-[280px]">
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{p.live_instructions}</span>
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-muted-foreground shrink-0">{new Date(p.created_at).toLocaleString()}</span>
                     </summary>
                     <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
                       {p.tailored_text}
