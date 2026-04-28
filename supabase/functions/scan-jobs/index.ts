@@ -39,6 +39,25 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
   return (await res.json()) as ApifyJob[];
 }
 
+function buildLinkedInUrl(opts: {
+  title: string;
+  location: string;
+  geoId?: string;
+  remote?: boolean;
+}): string {
+  const cleanTitle = opts.title.trim().replace(/["']/g, "");
+  const keywords = `"${cleanTitle}"`;
+  const params = new URLSearchParams({
+    keywords,
+    location: opts.location,
+    f_TPR: "r86400",
+    sortBy: "DD",
+  });
+  if (opts.remote) params.set("f_WT", "2");
+  if (opts.geoId) params.set("geoId", opts.geoId);
+  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+}
+
 function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
   const url = norm(item.link || item.url || item.jobUrl);
   if (!url) return null;
