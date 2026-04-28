@@ -106,7 +106,10 @@ export default function Tailor() {
       accepted_suggestions: accepted,
     });
     if (error) toast.error(error.message);
-    else toast.success("Tailored resume saved");
+    else {
+      toast.success("Tailored resume saved");
+      await loadPrevious(jobId);
+    }
   };
 
   if (loading) {
