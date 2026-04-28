@@ -21,8 +21,9 @@ const App = () => (
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/" element={<JobFeed />} />
-            <Route path="/tailor" element={<TailorIndex />} />
+            <Route path="/tailor" element={<Tailor />} />
             <Route path="/tailor/:jobId" element={<Tailor />} />
+            <Route path="/tailor/master" element={<TailorIndex />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<NotFound />} />
