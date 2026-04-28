@@ -1,0 +1,201 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+interface ApifyJob {
+  title?: string;
+  companyName?: string;
+  company?: string;
+  location?: string;
+  description?: string;
+  descriptionText?: string;
+  link?: string;
+  url?: string;
+  jobUrl?: string;
+  workType?: string;
+  contractType?: string;
+  postedAt?: string;
+  postedTime?: string;
+  publishedAt?: string;
+}
+
+const norm = (s?: string) => (s ?? "").toString().trim();
+
+async function runApify(token: string, actorId: string, input: unknown): Promise<ApifyJob[]> {
+  const url = `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}&timeout=120`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Apify call failed (${res.status}): ${text.slice(0, 500)}`);
+  }
+  return (await res.json()) as ApifyJob[];
+}
+
+function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
+  const url = norm(item.link || item.url || item.jobUrl);
+  if (!url) return null;
+  const datePosted = item.postedAt || item.postedTime || item.publishedAt;
+  let dateIso: string | null = null;
+  if (datePosted) {
+    const d = new Date(datePosted);
+    if (!isNaN(d.getTime())) dateIso = d.toISOString().slice(0, 10);
+  }
+  return {
+    title: norm(item.title) || "Untitled role",
+    company: norm(item.companyName || item.company) || null,
+    location: norm(item.location) || null,
+    description: norm(item.description || item.descriptionText) || null,
+    url,
+    work_type: norm(item.workType || item.contractType) || null,
+    date_posted: dateIso,
+    scope,
+    status: "new" as const,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+
+  let body: { trigger?: string } = {};
+  try { body = await req.json(); } catch { /* ignore */ }
+  const trigger = body.trigger ?? "manual";
+
+  const runStart = new Date().toISOString();
+  const { data: runRow } = await supabase
+    .from("scan_runs")
+    .insert({ started_at: runStart, trigger, scope: "combined" })
+    .select("id")
+    .single();
+  const runId = runRow?.id;
+
+  try {
+    const { data: settings, error: sErr } = await supabase
+      .from("settings")
+      .select("apify_token, apify_actor_id, target_titles")
+      .eq("id", 1)
+      .maybeSingle();
+    if (sErr) throw sErr;
+    if (!settings?.apify_token) throw new Error("Apify token not configured. Add it in Settings.");
+    if (!settings.apify_actor_id) throw new Error("Apify actor ID not configured.");
+    const titles: string[] = settings.target_titles ?? [];
+    if (!titles.length) throw new Error("No target job titles configured. Add some in Settings.");
+
+    const allRows: ReturnType<typeof toRow>[] = [];
+
+    for (const title of titles) {
+      // Filter 1: Remote NA
+      try {
+        const remoteItems = await runApify(settings.apify_token, settings.apify_actor_id, {
+          searchQuery: title,
+          locationName: "United States,Canada",
+          location: "United States",
+          country: "US",
+          workType: "2", // LinkedIn: 2 = Remote
+          remoteFilter: "remote",
+          rows: 50,
+          count: 50,
+        });
+        for (const item of remoteItems) {
+          const row = toRow(item, "remote_na");
+          if (row) allRows.push(row);
+        }
+      } catch (e) {
+        console.error(`Remote NA scrape failed for "${title}":`, e);
+      }
+
+      // Filter 2: Local GTA hybrid/onsite
+      try {
+        const gtaItems = await runApify(settings.apify_token, settings.apify_actor_id, {
+          searchQuery: title,
+          locationName: "Greater Toronto Area, Canada",
+          location: "Greater Toronto Area",
+          country: "CA",
+          workType: "1,3", // 1 = On-site, 3 = Hybrid
+          remoteFilter: "on-site,hybrid",
+          rows: 50,
+          count: 50,
+        });
+        for (const item of gtaItems) {
+          const row = toRow(item, "local_gta");
+          if (row) allRows.push(row);
+        }
+      } catch (e) {
+        console.error(`Local GTA scrape failed for "${title}":`, e);
+      }
+    }
+
+    // Dedupe by URL within this batch (last wins)
+    const byUrl = new Map<string, NonNullable<ReturnType<typeof toRow>>>();
+    for (const r of allRows) if (r) byUrl.set(r.url, r);
+    const rows = Array.from(byUrl.values());
+
+    // Find which URLs already exist so we count truly-new vs duplicates
+    const urls = rows.map((r) => r.url);
+    let existingUrls = new Set<string>();
+    if (urls.length) {
+      const { data: existing } = await supabase
+        .from("jobs")
+        .select("url")
+        .in("url", urls);
+      existingUrls = new Set((existing ?? []).map((e) => e.url));
+    }
+
+    const truly_new = rows.filter((r) => !existingUrls.has(r.url));
+
+    if (truly_new.length) {
+      const { error: insErr } = await supabase.from("jobs").insert(truly_new);
+      if (insErr) throw insErr;
+    }
+
+    const counts = {
+      remote_na: {
+        new: truly_new.filter((r) => r.scope === "remote_na").length,
+        total: rows.filter((r) => r.scope === "remote_na").length,
+      },
+      local_gta: {
+        new: truly_new.filter((r) => r.scope === "local_gta").length,
+        total: rows.filter((r) => r.scope === "local_gta").length,
+      },
+    };
+
+    if (runId) {
+      await supabase
+        .from("scan_runs")
+        .update({
+          finished_at: new Date().toISOString(),
+          new_count: truly_new.length,
+          total_count: rows.length,
+        })
+        .eq("id", runId);
+    }
+
+    return new Response(JSON.stringify(counts), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Unknown error";
+    console.error("scan-jobs error:", msg);
+    if (runId) {
+      await supabase
+        .from("scan_runs")
+        .update({ finished_at: new Date().toISOString(), error: msg })
+        .eq("id", runId);
+    }
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});
