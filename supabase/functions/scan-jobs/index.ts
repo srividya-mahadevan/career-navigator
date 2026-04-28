@@ -117,6 +117,15 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* ignore */ }
   const trigger = body.trigger ?? "manual";
 
+  // Mark any orphaned in-flight runs (>5 min, no finished_at) as errored so
+  // the Job Feed's "last scan" indicator doesn't get stuck on them.
+  const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+  await supabase
+    .from("scan_runs")
+    .update({ finished_at: new Date().toISOString(), error: "Timed out — superseded by a newer scan" })
+    .is("finished_at", null)
+    .lt("started_at", fiveMinAgo);
+
   const runStart = new Date().toISOString();
   const { data: runRow } = await supabase
     .from("scan_runs")
