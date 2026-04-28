@@ -23,6 +23,46 @@ export interface Suggestion {
   new_text: string;
 }
 
+export interface ResumeHeader {
+  name: string;
+  title?: string;
+  location?: string;
+  email?: string;
+  phone?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface ResumeExperience {
+  title: string;
+  company: string;
+  location?: string;
+  start: string;
+  end: string;
+  bullets: string[];
+}
+
+export interface ResumeEducation {
+  degree: string;
+  school: string;
+  year?: string;
+  location?: string;
+}
+
+export interface ResumeExtra {
+  heading: string;
+  items: string[];
+}
+
+export interface TailoredResume {
+  header: ResumeHeader;
+  summary?: string;
+  experience: ResumeExperience[];
+  education: ResumeEducation[];
+  skills: string[];
+  extras?: ResumeExtra[];
+}
+
 export type WorkType = "remote" | "hybrid" | "onsite";
 
 export interface Settings {
