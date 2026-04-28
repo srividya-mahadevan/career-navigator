@@ -30,6 +30,7 @@ interface PrevTailored {
   created_at: string;
   tailored_text: string;
   tailored_json: TailoredResume | null;
+  live_instructions: string | null;
 }
 
 const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
@@ -61,6 +62,8 @@ export default function Tailor() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
+  const [atsView, setAtsView] = useState(false);
+  const [appliedInstructions, setAppliedInstructions] = useState<string>("");
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
