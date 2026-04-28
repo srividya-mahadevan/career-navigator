@@ -28,6 +28,7 @@ export default function JobFeed() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [scope, setScope] = useState<JobScope | "all">("all");
   const [status, setStatus] = useState<JobStatus | "all">("all");
   const [lastScan, setLastScan] = useState<{ at: string; new_count: number } | null>(null);
