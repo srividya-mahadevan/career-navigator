@@ -138,16 +138,22 @@ export default function Tailor() {
       <header className="border-b border-border bg-background sticky top-0 z-10">
         <div className="px-8 py-4 flex items-center justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex-1">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="-ml-2 mb-1">
-              <ArrowLeft className="h-4 w-4 mr-1" /> Job Feed
-            </Button>
-            <h1 className="text-xl font-semibold truncate">{job.title}</h1>
+            <div className="flex items-center gap-3 text-xs">
+              <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="-ml-2 h-7">
+                <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Job Feed
+              </Button>
+              <span className="text-muted-foreground">/</span>
+              <Link to="/tailor" className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
+                <FileText className="h-3.5 w-3.5" /> Edit master resume
+              </Link>
+            </div>
+            <h1 className="text-xl font-semibold truncate mt-1">{job.title}</h1>
             <p className="text-sm text-muted-foreground truncate">
               {job.company} {job.location ? `• ${job.location}` : ""}
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={save}>
+            <Button variant="outline" onClick={save} disabled={suggestions.length === 0}>
               <Save className="h-4 w-4 mr-2" /> Save
             </Button>
             <Button variant="outline" onClick={() => window.print()}>
