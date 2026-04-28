@@ -241,6 +241,7 @@ async function callLovableAI(
   instructions?: string,
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
+  matchGradeHint?: string,
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
