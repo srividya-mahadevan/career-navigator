@@ -27,6 +27,17 @@ export default function Tailor() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [decisions, setDecisions] = useState<Record<string, "accepted" | "rejected" | "pending">>({});
   const [edited, setEdited] = useState<Record<string, string>>({});
+  const [previous, setPrevious] = useState<PrevTailored[]>([]);
+
+  const loadPrevious = async (id: string) => {
+    const { data } = await supabase
+      .from("tailored_resumes")
+      .select("id, created_at, tailored_text")
+      .eq("job_id", id)
+      .order("created_at", { ascending: false })
+      .limit(10);
+    setPrevious((data ?? []) as PrevTailored[]);
+  };
 
   useEffect(() => {
     if (!jobId) return;
@@ -37,6 +48,7 @@ export default function Tailor() {
       ]);
       if (j) setJob(j as Job);
       if (s) setBaseResume(s.base_resume ?? "");
+      await loadPrevious(jobId);
       setLoading(false);
     })();
   }, [jobId]);
