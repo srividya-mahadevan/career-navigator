@@ -1,0 +1,90 @@
+import type { TailoredResume } from "./types";
+
+export const STOPWORDS = new Set([
+  "the","a","an","and","or","but","if","then","of","to","in","on","at","by","for","with","without",
+  "is","are","was","were","be","been","being","have","has","had","do","does","did","will","would",
+  "should","can","could","may","might","this","that","these","those","you","your","we","our","they",
+  "their","i","me","my","as","from","into","over","under","about","across","per","via","not","no",
+  "than","such","also","more","most","other","including","includes","include","ability",
+  "experience","experienced","work","working","role","team","teams","etc","using","use","used",
+  "new","strong","ideal","candidate","candidates","required","preferred","plus",
+  "responsibilities","qualifications","what","who","why","how","its","it","year","years",
+  "skills","skill","job","position","candidate","you'll","you’ll","will","must",
+]);
+
+export function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9+./\- ]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+export function extractTopKeywords(jd: string, limit = 25): { term: string; count: number }[] {
+  const tokens = tokenize(jd);
+  const freq = new Map<string, number>();
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.length < 3 || STOPWORDS.has(t) || /^\d+$/.test(t)) continue;
+    freq.set(t, (freq.get(t) ?? 0) + 1);
+    if (i + 1 < tokens.length) {
+      const t2 = tokens[i + 1];
+      if (t2.length >= 3 && !STOPWORDS.has(t2) && !/^\d+$/.test(t2)) {
+        const bg = `${t} ${t2}`;
+        freq.set(bg, (freq.get(bg) ?? 0) + 1);
+      }
+    }
+  }
+  return [...freq.entries()]
+    .map(([term, count]) => ({ term, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+export type GapStatus = "present" | "partial" | "missing";
+export interface KeywordHit { term: string; count: number; status: GapStatus }
+
+export function resumeText(resume: TailoredResume): string {
+  return [
+    resume.summary ?? "",
+    resume.skills.join(" "),
+    ...resume.experience.flatMap((r) => [r.title, r.company, ...r.bullets]),
+  ].join(" ").toLowerCase();
+}
+
+export function compareToResume(jd: string, resume: TailoredResume, limit = 25): KeywordHit[] {
+  const txt = resumeText(resume);
+  return extractTopKeywords(jd, limit).map(({ term, count }) => {
+    const present = txt.includes(term);
+    const partial = !present && term.split(" ").every((w) => txt.includes(w));
+    return { term, count, status: present ? "present" : partial ? "partial" : "missing" };
+  });
+}
+
+/** Simple heuristic: find the sentence in source text that shares the most non-stopword tokens with the keyword's neighborhood. */
+export function suggestInjection(keyword: string, jd: string, sourcePool: string): string | null {
+  if (!sourcePool.trim()) return null;
+  const kwTokens = tokenize(keyword).filter((t) => !STOPWORDS.has(t));
+  // Build a context bag from JD: words near the keyword
+  const jdLower = jd.toLowerCase();
+  const idx = jdLower.indexOf(keyword.toLowerCase());
+  let contextTokens: Set<string>;
+  if (idx >= 0) {
+    const window = jdLower.slice(Math.max(0, idx - 120), idx + keyword.length + 120);
+    contextTokens = new Set(tokenize(window).filter((t) => t.length >= 4 && !STOPWORDS.has(t) && !kwTokens.includes(t)));
+  } else {
+    contextTokens = new Set(kwTokens);
+  }
+  const sentences = sourcePool
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 20 && s.length < 280);
+  let best = { score: 0, sentence: "" };
+  for (const s of sentences) {
+    const sTokens = new Set(tokenize(s));
+    let score = 0;
+    contextTokens.forEach((t) => { if (sTokens.has(t)) score++; });
+    if (score > best.score) best = { score, sentence: s };
+  }
+  return best.score >= 1 ? best.sentence : null;
+}

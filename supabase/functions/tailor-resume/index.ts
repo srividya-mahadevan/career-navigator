@@ -5,7 +5,14 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM_PROMPT = `You are an expert executive resume editor. You return THREE things in a single tool call:
+const SYSTEM_PROMPT = `You are an expert executive resume editor operating in GAP-DRIVEN mode. You return THREE things in a single tool call:
+
+GAP-DRIVEN MODE (highest priority — overrides all other behavior):
+- The user provides a list of MISSING JD KEYWORDS ("red gaps") and a list of FLAGGED BULLETS (length > 25 words or jargon).
+- Every "suggestions" item MUST EITHER (a) bridge a specific listed red gap by inserting it naturally into a real resume sentence, OR (b) rewrite a specific listed flagged bullet to be ≤25 words and jargon-free.
+- DO NOT produce generic career-coaching advice, soft-skill platitudes, "consider adding X", "highlight your leadership", or anything that is not a verbatim original→new edit tied to a listed gap or flag.
+- If both lists are empty, fall back to high-impact JD-aligned edits — but still verbatim.
+
 
 1) "suggestions": 3-7 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically.
 
@@ -162,15 +169,30 @@ interface CombinedResult {
   talking_points: TalkingPoints;
 }
 
+interface SimplicityFlag { bullet: string; issue: "long" | "jargon"; word?: string }
+
 function userPrompt(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
     : "";
-  return `${priority}JOB TITLE: ${job.title}
+  const gapBlock = (redGaps.length || simplicityFlags.length)
+    ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
+MISSING JD KEYWORDS to bridge (red gaps): ${redGaps.length ? redGaps.join(", ") : "(none)"}
+BULLETS TO FIX (length > 25 words or jargon):
+${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
+RULES:
+- Every suggestion MUST either inject one of the missing keywords above OR rewrite one of the flagged bullets above.
+- Do not provide generic career advice, coaching tips, or soft-skill recommendations.
+- "original_text" must be an EXACT verbatim substring of the base resume.
+=== END GAP-DRIVEN PRIORITY ===\n\n`
+    : "";
+  return `${priority}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION:
@@ -191,6 +213,8 @@ async function callLovableAI(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
@@ -205,7 +229,7 @@ async function callLovableAI(
       model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt(baseResume, job, instructions) },
+        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags) },
       ],
       tools: [COMBINED_TOOL],
       tool_choice: { type: "function", function: { name: "return_tailored" } },
@@ -235,6 +259,8 @@ async function callGemini(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
@@ -242,7 +268,7 @@ async function callGemini(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { role: "system", parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions) }] }],
+      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -356,7 +382,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions } = body as { job_id?: string; instructions?: string };
+    const { job_id, instructions, red_gaps, simplicity_flags } = body as {
+      job_id?: string;
+      instructions?: string;
+      red_gaps?: string[];
+      simplicity_flags?: SimplicityFlag[];
+    };
+    const redGaps = Array.isArray(red_gaps) ? red_gaps.slice(0, 15) : [];
+    const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags.slice(0, 15) : [];
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
@@ -378,13 +411,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."

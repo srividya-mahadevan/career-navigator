@@ -16,15 +16,21 @@ import ResumeDocument from "@/components/ResumeDocument";
 import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
 import { exportResumeDocx } from "@/lib/exportDocx";
 import { Textarea } from "@/components/ui/textarea";
-import SimplicityAudit from "@/components/SimplicityAudit";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import SimplicityAudit, { computeFlags } from "@/components/SimplicityAudit";
 import KeywordGap from "@/components/KeywordGap";
 import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
+import MatchGrade from "@/components/MatchGrade";
+import AtsPlainText from "@/components/AtsPlainText";
+import { compareToResume } from "@/lib/jdAnalysis";
 
 interface PrevTailored {
   id: string;
   created_at: string;
   tailored_text: string;
   tailored_json: TailoredResume | null;
+  live_instructions: string | null;
 }
 
 const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
@@ -56,12 +62,14 @@ export default function Tailor() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
+  const [atsView, setAtsView] = useState(false);
+  const [appliedInstructions, setAppliedInstructions] = useState<string>("");
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
     const { data } = await supabase
       .from("tailored_resumes")
-      .select("id, created_at, tailored_text, tailored_json")
+      .select("id, created_at, tailored_text, tailored_json, live_instructions")
       .eq("job_id", id)
       .order("created_at", { ascending: false })
       .limit(10);
@@ -98,6 +106,8 @@ export default function Tailor() {
       setDescExpanded(false);
       setInstructions("");
       setTalkingPoints(null);
+      setAppliedInstructions("");
+      setAtsView(false);
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
@@ -112,8 +122,20 @@ export default function Tailor() {
     }
     setGenerating(true);
     try {
+      // Compute red gaps + simplicity flags from the CURRENT resume (if any) so the
+      // AI can re-prioritize. On first generate, both will be empty and the AI does a normal pass.
+      const redGaps = resume && job.description
+        ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
+        : [];
+      const simplicityFlags = resume ? computeFlags(resume) : [];
+      const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
-        body: { job_id: job.id, instructions: instructions.trim() || undefined },
+        body: {
+          job_id: job.id,
+          instructions: trimmedInstr || undefined,
+          red_gaps: redGaps,
+          simplicity_flags: simplicityFlags,
+        },
       });
       if (error) throw error;
       const result = data as {
@@ -126,6 +148,7 @@ export default function Tailor() {
       setSuggestions(result.suggestions ?? []);
       setResume(result.resume ? sanitizeResume(result.resume) : null);
       setTalkingPoints(result.talking_points ?? null);
+      setAppliedInstructions(trimmedInstr);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -178,6 +201,35 @@ export default function Tailor() {
   const overflowPx = Math.max(0, contentHeight - PAGE_HEIGHT_PX);
   const overflowLines = Math.ceil(overflowPx / LINE_HEIGHT_PX);
   const fitsPage = contentHeight > 0 && overflowPx <= 0;
+
+  const handleSimplify = useCallback(async (bullet: string): Promise<string> => {
+    try {
+      const { data, error } = await supabase.functions.invoke("simplify-bullet", {
+        body: { bullet, jobTitle: job?.title, jobDescription: job?.description ?? "" },
+      });
+      if (error) throw error;
+      const next = (data as { rewritten?: string })?.rewritten?.trim();
+      if (!next) throw new Error("Empty rewrite");
+      return next;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Simplify failed");
+      throw e;
+    }
+  }, [job]);
+
+  const handleApplyBullet = useCallback((ri: number, bi: number, newText: string) => {
+    setResume((prev) => {
+      if (!prev) return prev;
+      const next: TailoredResume = {
+        ...prev,
+        experience: prev.experience.map((r, i) =>
+          i === ri ? { ...r, bullets: r.bullets.map((b, j) => (j === bi ? newText : b)) } : r,
+        ),
+      };
+      return sanitizeResume(next);
+    });
+    toast.success("Bullet replaced");
+  }, []);
 
   const save = async () => {
     if (!job) return;
@@ -352,6 +404,15 @@ export default function Tailor() {
 
           {/* AI Suggestions */}
           <div className="space-y-4">
+            {appliedInstructions && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-900 flex items-start gap-2 sticky top-[88px] z-[5] no-print">
+                <Sparkles className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-600" />
+                <div>
+                  <span className="font-semibold">Lens used: </span>
+                  <span>{appliedInstructions}</span>
+                </div>
+              </div>
+            )}
             <Card className="rounded-xl">
               <CardHeader className="pb-3">
                 <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
@@ -475,6 +536,11 @@ export default function Tailor() {
           </div>
         </div>
 
+        {/* Match Grade */}
+        {resume && (
+          <MatchGrade resume={resume} jobDescription={job.description ?? ""} />
+        )}
+
         {/* Resume Preview */}
         {resume && (
           <Card className="rounded-xl">
@@ -483,48 +549,62 @@ export default function Tailor() {
                 <div>
                   <h2 className="text-base font-semibold text-foreground">Resume Preview</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Click any text to edit inline · Changes auto-sanitize name and location
+                    {atsView
+                      ? "ATS plain-text view — what parsers actually read."
+                      : "Click any text to edit inline · Changes auto-sanitize name and location"}
                   </p>
                 </div>
-                <span className="page-fit-badge">
-                  {fitsPage ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
-                    </span>
-                  ) : contentHeight === 0 ? null : (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
-                      <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div className="flex items-center gap-2 no-print">
+                    <Switch id="ats-view" checked={atsView} onCheckedChange={setAtsView} />
+                    <Label htmlFor="ats-view" className="text-xs font-medium cursor-pointer">ATS View</Label>
+                  </div>
+                  {!atsView && (
+                    <span className="page-fit-badge">
+                      {fitsPage ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
+                        </span>
+                      ) : contentHeight === 0 ? null : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
+                          <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
+                        </span>
+                      )}
                     </span>
                   )}
-                </span>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
-              <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
-                <div
-                  className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
-                  style={{
-                    width: `${8.5 * 96}px`,
-                    minHeight: `${PAGE_HEIGHT_PX}px`,
-                    padding: `${0.35 * 96}px`,
-                  }}
-                >
-                  <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+              {atsView ? (
+                <AtsPlainText resume={resume} />
+              ) : (
+                <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
                   <div
-                    className="page-break-indicator pointer-events-none absolute left-0 right-0"
+                    className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
                     style={{
-                      top: `${PAGE_HEIGHT_PX}px`,
-                      borderTop: "2px dashed hsl(var(--destructive))",
+                      width: `${8.5 * 96}px`,
+                      minHeight: `${PAGE_HEIGHT_PX}px`,
+                      padding: `${0.35 * 96}px`,
                     }}
                   >
-                    {overflowPx > 0 && (
-                      <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
-                        Page 2 →
-                      </div>
-                    )}
+                    <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+                    <div
+                      className="page-break-indicator pointer-events-none absolute left-0 right-0"
+                      style={{
+                        top: `${PAGE_HEIGHT_PX}px`,
+                        borderTop: "2px dashed hsl(var(--destructive))",
+                      }}
+                    >
+                      {overflowPx > 0 && (
+                        <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
+                          Page 2 →
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </CardContent>
           </Card>
         )}
@@ -532,8 +612,8 @@ export default function Tailor() {
         {/* Strategic insights */}
         {resume && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <SimplicityAudit resume={resume} />
-            <KeywordGap jobDescription={job.description ?? ""} resume={resume} />
+            <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
+            <KeywordGap jobDescription={job.description ?? ""} resume={resume} baseResume={baseResume} />
           </div>
         )}
         {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
@@ -558,8 +638,16 @@ export default function Tailor() {
                 {previous.map((p) => (
                   <details key={p.id} className="border border-border rounded-md">
                     <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
-                      <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
-                      <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="shrink-0">Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                        {p.live_instructions && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 text-[11px] font-medium truncate max-w-[280px]">
+                            <Sparkles className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{p.live_instructions}</span>
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-muted-foreground shrink-0">{new Date(p.created_at).toLocaleString()}</span>
                     </summary>
                     <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
                       {p.tailored_text}

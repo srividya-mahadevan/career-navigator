@@ -1,73 +1,30 @@
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Target } from "lucide-react";
+import { Target, Copy } from "lucide-react";
+import { HoverCard, HoverCardTrigger, HoverCardContent } from "@/components/ui/hover-card";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import type { TailoredResume } from "@/lib/types";
-
-const STOPWORDS = new Set([
-  "the","a","an","and","or","but","if","then","of","to","in","on","at","by","for","with","without",
-  "is","are","was","were","be","been","being","have","has","had","do","does","did","will","would",
-  "should","can","could","may","might","this","that","these","those","you","your","we","our","they",
-  "their","i","me","my","as","from","into","over","under","about","across","per","via","not","no",
-  "than","such","also","more","most","other","than","including","includes","include","ability",
-  "experience","experienced","work","working","role","team","teams","etc","using","use","used",
-  "new","strong","ideal","candidate","candidates","required","preferred","plus","required.",
-  "responsibilities","qualifications","what","who","why","how","its","it",
-]);
-
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9+./\- ]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-}
-
-function extractKeywords(jd: string): { term: string; count: number }[] {
-  const tokens = tokenize(jd);
-  const freq = new Map<string, number>();
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t.length < 3 || STOPWORDS.has(t) || /^\d+$/.test(t)) continue;
-    freq.set(t, (freq.get(t) ?? 0) + 1);
-    if (i + 1 < tokens.length) {
-      const t2 = tokens[i + 1];
-      if (t2.length >= 3 && !STOPWORDS.has(t2) && !/^\d+$/.test(t2)) {
-        const bg = `${t} ${t2}`;
-        freq.set(bg, (freq.get(bg) ?? 0) + 1);
-      }
-    }
-  }
-  return [...freq.entries()]
-    .filter(([, c]) => c >= 2 || !/ /.test([...freq.keys()][0] ?? ""))
-    .map(([term, count]) => ({ term, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 25);
-}
+import { compareToResume, suggestInjection } from "@/lib/jdAnalysis";
 
 export default function KeywordGap({
   jobDescription,
   resume,
+  baseResume = "",
 }: {
   jobDescription: string;
   resume: TailoredResume;
+  baseResume?: string;
 }) {
-  const resumeText = useMemo(() => {
-    const parts: string[] = [
-      resume.summary ?? "",
-      resume.skills.join(" "),
-      ...resume.experience.flatMap((r) => [r.title, r.company, ...r.bullets]),
-    ];
-    return parts.join(" ").toLowerCase();
-  }, [resume]);
+  const items = useMemo(
+    () => (jobDescription ? compareToResume(jobDescription, resume, 25) : []),
+    [jobDescription, resume],
+  );
 
-  const items = useMemo(() => {
-    if (!jobDescription) return [];
-    return extractKeywords(jobDescription).map(({ term, count }) => {
-      const present = resumeText.includes(term);
-      const partial = !present && term.split(" ").every((w) => resumeText.includes(w));
-      return { term, count, status: present ? "present" : partial ? "partial" : "missing" as const };
-    });
-  }, [jobDescription, resumeText]);
+  const sourcePool = useMemo(() => {
+    const tailored = resume.experience.flatMap((r) => r.bullets).join(". ");
+    return `${baseResume}\n${tailored}`;
+  }, [baseResume, resume]);
 
   if (!items.length) return null;
 
@@ -75,7 +32,7 @@ export default function KeywordGap({
   const coverage = Math.round((present / items.length) * 100);
 
   return (
-    <Card className="rounded-xl">
+    <Card className="rounded-xl no-print">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold inline-flex items-center gap-2">
@@ -84,26 +41,55 @@ export default function KeywordGap({
           <span className="text-xs font-medium text-muted-foreground">{coverage}% coverage</span>
         </div>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Top JD keywords vs your resume — green = present, amber = partial, red = missing.
+          Click a <span className="text-red-600 font-medium">red gap</span> for a suggested place to inject it.
         </p>
       </CardHeader>
       <CardContent>
         <div className="flex flex-wrap gap-1.5">
-          {items.map((i) => (
-            <span
-              key={i.term}
-              className={
-                i.status === "present"
-                  ? "inline-flex items-center gap-1 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium"
-                  : i.status === "partial"
-                    ? "inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 text-xs font-medium"
-                    : "inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium"
-              }
-            >
-              {i.term}
-              <span className="text-[10px] opacity-70">×{i.count}</span>
-            </span>
-          ))}
+          {items.map((i) => {
+            const pill = (
+              <span
+                key={i.term}
+                className={
+                  i.status === "present"
+                    ? "inline-flex items-center gap-1 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium"
+                    : i.status === "partial"
+                      ? "inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 text-xs font-medium"
+                      : "inline-flex items-center gap-1 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium cursor-pointer hover:bg-red-100"
+                }
+              >
+                {i.term}
+                <span className="text-[10px] opacity-70">×{i.count}</span>
+              </span>
+            );
+            if (i.status !== "missing") return pill;
+            const suggestion = suggestInjection(i.term, jobDescription, sourcePool);
+            const copyText = suggestion
+              ? `Edit this sentence to include "${i.term}": ${suggestion}`
+              : `Add a bullet that mentions "${i.term}".`;
+            return (
+              <HoverCard key={i.term} openDelay={120}>
+                <HoverCardTrigger asChild><button type="button">{pill}</button></HoverCardTrigger>
+                <HoverCardContent className="w-80">
+                  <div className="text-[10px] font-semibold tracking-widest text-red-700 uppercase mb-1">Inject "{i.term}"</div>
+                  {suggestion ? (
+                    <div className="text-xs text-slate-800 mb-2">
+                      <div className="font-medium text-slate-500 mb-1">Best-fit sentence in your history:</div>
+                      <div className="italic">"{suggestion}"</div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-600 mb-2">
+                      No close match found. Add a new bullet under your most relevant role.
+                    </div>
+                  )}
+                  <Button size="sm" variant="outline" className="h-7 px-2 gap-1 w-full"
+                    onClick={() => { navigator.clipboard.writeText(copyText); toast.success("Suggestion copied"); }}>
+                    <Copy className="h-3 w-3" /> Copy suggestion
+                  </Button>
+                </HoverCardContent>
+              </HoverCard>
+            );
+          })}
         </div>
       </CardContent>
     </Card>
