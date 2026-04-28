@@ -45,7 +45,7 @@ export default function Tailor() {
       .eq("job_id", id)
       .order("created_at", { ascending: false })
       .limit(10);
-    setPrevious((data ?? []) as PrevTailored[]);
+    setPrevious((data ?? []) as unknown as PrevTailored[]);
   };
 
   useEffect(() => {
