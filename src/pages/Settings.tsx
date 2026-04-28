@@ -127,13 +127,19 @@ export default function Settings() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="apify">Apify API Token</Label>
-              <Input
-                id="apify"
-                type="password"
-                value={data.apify_token ?? ""}
-                onChange={(e) => setData({ ...data, apify_token: e.target.value })}
-                placeholder="apify_api_..."
-              />
+              <div className="flex gap-2">
+                <Input
+                  id="apify"
+                  type="password"
+                  value={data.apify_token ?? ""}
+                  onChange={(e) => setData({ ...data, apify_token: e.target.value })}
+                  placeholder="apify_api_..."
+                />
+                <Button variant="outline" onClick={testApify} disabled={testing || !data.apify_token}>
+                  {testing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <PlugZap className="h-4 w-4 mr-2" />}
+                  Test
+                </Button>
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="actor">Apify Actor ID</Label>
