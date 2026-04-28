@@ -23,12 +23,17 @@ export interface Suggestion {
   new_text: string;
 }
 
+export type WorkType = "remote" | "hybrid" | "onsite";
+
 export interface Settings {
   id: number;
   gemini_key: string;
   apify_token: string;
   apify_actor_id: string;
   target_titles: string[];
+  exact_titles: string[];
+  locations: string[];
+  work_types: WorkType[];
   base_resume: string;
   notify_enabled: boolean;
   updated_at: string;
