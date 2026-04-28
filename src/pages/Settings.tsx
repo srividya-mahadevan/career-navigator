@@ -6,21 +6,32 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TagInput } from "@/components/TagInput";
 import { toast } from "sonner";
 import { Loader2, Save, ShieldAlert } from "lucide-react";
-import type { Settings as SettingsRow } from "@/lib/types";
+import type { Settings as SettingsRow, WorkType } from "@/lib/types";
 
 const empty: SettingsRow = {
   id: 1,
   gemini_key: "",
   apify_token: "",
-  apify_actor_id: "bebity~linkedin-jobs-scraper",
+  apify_actor_id: "valig~linkedin-jobs-scraper",
   target_titles: ["Senior Product Marketing", "Customer Success"],
+  exact_titles: ["Product Marketing", "Customer Success"],
+  locations: ["United States", "Canada", "Greater Toronto Area"],
+  work_types: ["remote", "hybrid", "onsite"],
   base_resume: "",
   notify_enabled: true,
   updated_at: new Date().toISOString(),
 };
+
+const LOCATION_PRESETS = ["United States", "Canada", "Greater Toronto Area"];
+const WORK_TYPE_OPTIONS: { value: WorkType; label: string }[] = [
+  { value: "remote", label: "Remote" },
+  { value: "hybrid", label: "Hybrid" },
+  { value: "onsite", label: "On-site" },
+];
 
 export default function Settings() {
   const [data, setData] = useState<SettingsRow>(empty);
