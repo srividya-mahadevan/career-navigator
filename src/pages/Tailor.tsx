@@ -128,6 +128,11 @@ export default function Tailor() {
         ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
         : [];
       const simplicityFlags = resume ? computeFlags(resume) : [];
+      // Compute a match-grade hint from the current resume so the AI can switch
+      // between Heavy Structural Changes (low grade) and High-Level Polishing (A/A+).
+      const matchGradeHint = resume && job.description
+        ? quickGrade(job.description, resume)
+        : undefined;
       const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
         body: {
@@ -135,6 +140,7 @@ export default function Tailor() {
           instructions: trimmedInstr || undefined,
           red_gaps: redGaps,
           simplicity_flags: simplicityFlags,
+          match_grade_hint: matchGradeHint,
         },
       });
       if (error) throw error;
