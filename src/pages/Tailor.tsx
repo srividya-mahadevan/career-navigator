@@ -36,6 +36,31 @@ interface PrevTailored {
 const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
 const LINE_HEIGHT_PX = 18;
 
+const QUICK_JARGON = [
+  "synergy","leverage","holistic","ideate","paradigm","robust","seamless",
+  "mission-critical","best-in-class","thought leader","drive value","north star","stakeholder alignment",
+];
+function quickGrade(jd: string, resume: TailoredResume): string {
+  const hits = compareToResume(jd, resume, 25);
+  const present = hits.filter((h) => h.status === "present").length;
+  const partial = hits.filter((h) => h.status === "partial").length;
+  const kw = hits.length ? (present + 0.5 * partial) / hits.length : 1;
+  const bullets = resume.experience.flatMap((r) => r.bullets);
+  const issues = bullets.filter(
+    (b) => b.trim().split(/\s+/).length > 25 || QUICK_JARGON.some((j) => b.toLowerCase().includes(j)),
+  ).length;
+  const sim = bullets.length ? Math.max(0, 1 - issues / bullets.length) : 1;
+  const score = Math.round(100 * (0.7 * kw + 0.3 * sim));
+  if (score >= 97) return "A+";
+  if (score >= 93) return "A";
+  if (score >= 87) return "B+";
+  if (score >= 80) return "B";
+  if (score >= 73) return "C+";
+  if (score >= 65) return "C";
+  if (score >= 55) return "D";
+  return "F";
+}
+
 const formatWorkType = (wt?: string | null) => {
   if (!wt) return null;
   const lc = wt.toLowerCase();
