@@ -180,17 +180,9 @@ export default function Settings() {
           </CardContent>
         </Card>
 
-        <Card className="border-warning/40 bg-warning/5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldAlert className="h-4 w-4 text-warning" />
-              Single-user mode
-            </CardTitle>
-            <CardDescription>
-              This workspace has no login. Anyone with the URL can read/write your settings and jobs. Keep the URL private.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <p className="text-xs text-muted-foreground">
+          Single-user workspace — anyone with this URL can read and edit your data. Keep the URL private.
+        </p>
 
         <div className="flex justify-end sticky bottom-4">
           <Button onClick={save} disabled={saving} size="lg" className="shadow-lg">
