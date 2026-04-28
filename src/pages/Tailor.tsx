@@ -15,6 +15,10 @@ import { cn } from "@/lib/utils";
 import ResumeDocument from "@/components/ResumeDocument";
 import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
 import { exportResumeDocx } from "@/lib/exportDocx";
+import { Textarea } from "@/components/ui/textarea";
+import SimplicityAudit from "@/components/SimplicityAudit";
+import KeywordGap from "@/components/KeywordGap";
+import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
 
 interface PrevTailored {
   id: string;
@@ -50,6 +54,8 @@ export default function Tailor() {
   const [contentHeight, setContentHeight] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
@@ -90,6 +96,8 @@ export default function Tailor() {
       setDecisions({});
       setEdited({});
       setDescExpanded(false);
+      setInstructions("");
+      setTalkingPoints(null);
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
@@ -105,12 +113,19 @@ export default function Tailor() {
     setGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
-        body: { job_id: job.id },
+        body: { job_id: job.id, instructions: instructions.trim() || undefined },
       });
       if (error) throw error;
-      const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
+      const result = data as {
+        suggestions: Suggestion[];
+        resume: TailoredResume;
+        talking_points?: TalkingPoints;
+        provider?: string;
+        warning?: string;
+      };
       setSuggestions(result.suggestions ?? []);
       setResume(result.resume ? sanitizeResume(result.resume) : null);
+      setTalkingPoints(result.talking_points ?? null);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -174,6 +189,7 @@ export default function Tailor() {
       tailored_text: finalText,
       tailored_json: resume as unknown as never,
       accepted_suggestions: accepted as unknown as never,
+      live_instructions: instructions.trim() || null,
     }]);
     if (error) toast.error(error.message);
     else {
