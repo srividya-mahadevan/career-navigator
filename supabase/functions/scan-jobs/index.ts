@@ -108,7 +108,7 @@ Deno.serve(async (req) => {
           remoteFilter: "remote",
           publishedAt: "r86400",
           f_TPR: "r86400",
-          datePosted: "past-24-hours",
+          datePosted: "r86400",
           rows: 40,
           count: 40,
           maxItems: 40,
@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
           // No workType / remoteFilter — include Remote, Hybrid, and On-site
           publishedAt: "r86400",
           f_TPR: "r86400",
-          datePosted: "past-24-hours",
+          datePosted: "r86400",
           rows: 40,
           count: 40,
           maxItems: 40,
