@@ -1,185 +1,67 @@
-# One-Page ATS Resume: Structured Output + Tight Print Layout
+# Polish Tailor preview: editable, DOCX export, cleaner UI
 
-## Goal
+## 1. Editable preview (in-place)
 
-Make the tailored resume reliably fit on a single US Letter page at 11.5pt, with a clean executive layout (single-line contact header, flex-aligned title vs. dates, comma-separated skills), and give the user a live page-fit indicator before they export.
+Make the Final Preview directly editable instead of read-only.
 
-## 1. AI returns structured JSON (edge function)
+- Wrap each field in `ResumeDocument` with `contentEditable` + `suppressContentEditableWarning`, and bubble changes up through an `onChange(updatedResume)` prop.
+- Editable fields: header (name, title, contact items), summary, each role's title/company/dates/location, every bullet, education entries, skills (comma list), extras.
+- Add small "+ Add bullet", "+ Add role", "+ Add education" buttons that appear on hover for each section. Each role gets a hover-only "Remove" trash icon. Bullets get inline ✕ to delete.
+- Keep the live page-fit badge and dashed page-break line — they recalc as you edit.
+- All edits are saved to local state `resume` so Save / Save as PDF / Export DOCX always use the edited version.
 
-Update `supabase/functions/tailor-resume/index.ts` so that, in addition to the existing per-suggestion edits, it also returns a fully structured tailored resume.
+## 2. DOCX export
 
-New tool schema (single tool call returning both):
+Add an "Export DOCX" button next to "Save as PDF".
 
-```ts
-{
-  suggestions: Suggestion[],            // unchanged - drives the accept/reject UI
-  resume: {
-    header: {
-      name: string,
-      title?: string,                   // e.g. "Senior Product Marketing Leader"
-      location?: string,
-      email?: string,
-      phone?: string,
-      linkedin?: string,
-      website?: string,
-    },
-    summary?: string,                   // 2-3 lines max
-    experience: Array<{
-      title: string,
-      company: string,
-      location?: string,
-      start: string,                    // "Jan 2022"
-      end: string,                      // "Present" or "Mar 2024"
-      bullets: string[],
-    }>,
-    education: Array<{ degree: string, school: string, year?: string, location?: string }>,
-    skills: string[],                   // flat list, comma-rendered
-    extras?: Array<{ heading: string, items: string[] }>,  // certs, awards, etc.
-  }
-}
-```
+- Install `docx` (browser-compatible) and `file-saver`.
+- New helper `src/lib/exportDocx.ts` builds a `Document` from the structured `TailoredResume`:
+  - US Letter, 0.35in margins, Calibri 11.5pt default, 1.15 line spacing.
+  - Name = 24pt bold; section headings = 13pt bold uppercase with bottom border paragraph (`border: { bottom: { style: SINGLE, size: 6, color: "000000" } }`).
+  - Roles use a 2-column borderless table for left (title, company) and right (dates • location) alignment so it matches the on-screen layout.
+  - Bullets use `numbering` config with `LevelFormat.BULLET` (never unicode •).
+  - Skills as a single comma-joined paragraph.
+- Filename: `Srividya Mahadevan — {Job Title} — {Company}.docx`.
 
-System prompt additions (verbatim user instruction):
+## 3. Personal defaults: name + no India
 
-> To ensure the output fits on a single page with larger typography, condense the Experience section. Limit older roles to 2-3 bullets and recent roles to 4-5 high-impact bullets. Frame any independent or freelance work strictly as a personal, professional narrative, avoiding 'agency' or 'consultancy' language to keep the messaging tight and executive-focused.
+Hard requirements applied everywhere the resume is generated or rendered:
 
-Plus:
-- Summary ≤ 3 lines.
-- Skills ≤ 18 items, sorted by relevance to the job.
-- Bullets start with a strong verb, ≤ ~140 chars.
-- Most-recent role first; older roles auto-trimmed to 2 bullets.
+- Update `supabase/functions/tailor-resume/index.ts` system prompt:
+  - "The candidate's name is **Srividya Mahadevan**. Always use this exact full name in `header.name`. Never abbreviate, swap, or replace it."
+  - "Never mention 'India', 'Indian', or any Indian city/state/region anywhere in the resume — not in header location, not in experience locations, not in summary, not in bullets. If the base resume contains such references, omit or generalize them (e.g., drop the location entirely, or use the country/region the user is targeting based on the job)."
+- Client-side safety net in `Tailor.tsx` after the AI returns:
+  - Force `resume.header.name = "Srividya Mahadevan"`.
+  - Run a sanitizer that strips `India|Indian|Bengaluru|Bangalore|Mumbai|Delhi|Hyderabad|Chennai|Kolkata|Pune|...` (case-insensitive) from header.location, every experience.location, summary, and bullets. If a location becomes empty, drop it.
+- Same sanitizer runs on edits before Save / PDF / DOCX, so manual typos are caught too.
 
-Both Lovable AI and the Gemini fallback get the same schema (Gemini path uses `responseSchema`).
+## 4. UI + typography polish
 
-## 2. Persist the structured resume
+Goal: feel like a clean, modern document app — not a form.
 
-Add `tailored_json jsonb` to `tailored_resumes` (migration). On Save, write both `tailored_text` (existing, preserved for backward compat) and `tailored_json`.
+- **Preview chrome**: replace the muted gray wrapper with a soft neutral background (`bg-slate-100`), add a subtle page shadow (`shadow-[0_2px_16px_rgba(0,0,0,0.08)]`), 1px border, and rounded corners only on the wrapper (page itself stays square).
+- **Toolbar above preview**: floating pill toolbar with Page-fit badge, "Reset to AI version", Save, Export PDF, Export DOCX — sticky to preview top so actions are always one click away.
+- **Typography**:
+  - Switch resume font stack to `"Inter", "Calibri", "Arial", sans-serif` on screen for a more polished look; DOCX/PDF still use Calibri for ATS.
+  - Tighten name letter-spacing to `-0.02em`, weight 600 (less heavy than 700).
+  - Section headings: drop uppercase + heavy border for a thinner `1px solid #d4d4d8` border and `letter-spacing: 0.08em`, `font-weight: 600`, `font-size: 11pt` — more editorial, less "Word 2003".
+  - Contact line: replace `•` separators with thin `|` and lighter color `#52525b`.
+  - Bullets: switch to `list-style: square` at 0.6em, tighter left padding (12px), bullet color `#71717a`.
+- **Hover affordances on edit**: editable fields get a faint `hover:bg-slate-50` and `focus:bg-amber-50/40` ring so the user knows what's editable without it looking like a form.
+- **Suggestions panel**: collapse by default once user starts editing the preview directly; add a small "Hide suggestions" toggle so the preview can go full-width.
 
-## 3. Tailor page rewrite of the preview (`src/pages/Tailor.tsx`)
+## Technical notes
 
-- Keep the existing suggestion cards (left/right columns) unchanged.
-- Replace the `<pre>` Final Preview with a new `<ResumeDocument resume={...} />` component that renders semantic HTML inside a `.resume-print` container.
-- The component is what prints; it's also what the page-fit badge measures.
-- Add a "Page-fit" badge in the Final Preview card header:
-  - Green `Fits 1 page ✓` when content height ≤ printable area.
-  - Red `Overflows by ~N lines` otherwise (computed from `scrollHeight` vs. one-page pixel height at preview scale).
-- Overlay a dashed red horizontal line on the preview at the 1-page mark, with a small `Page 2 →` label if content overflows. Implemented as an absolutely-positioned divider inside a relatively-positioned wrapper around `<ResumeDocument />`.
+- New file: `src/lib/sanitizeResume.ts` exporting `sanitizeResume(r: TailoredResume): TailoredResume` and `INDIA_TERMS` regex.
+- New file: `src/lib/exportDocx.ts` exporting `exportResumeDocx(resume, filename)`.
+- `ResumeDocument.tsx` becomes controlled: `({ resume, onChange })`. Internal `EditableText` helper component wraps a `span`/`div` with `contentEditable` and a debounced `onInput` → `onChange` of the patched resume.
+- `Tailor.tsx`:
+  - Keep `resume` in state (already does); pass `onChange={setResume}` to `ResumeDocument`.
+  - Add `Export DOCX` button calling `exportResumeDocx(sanitizeResume(resume), ...)`.
+  - On AI response, run `sanitizeResume(forceName(result.resume))` before `setResume`.
+- No DB schema changes required.
+- No changes to scan/edge functions other than the tailor prompt.
 
-## 4. New `ResumeDocument` component (`src/components/ResumeDocument.tsx`)
+## Out of scope
 
-Semantic structure:
-
-```text
-<article class="resume-print">
-  <header class="r-header">
-    <h1>{name}</h1>
-    {title && <div class="r-title">{title}</div>}
-    <div class="r-contact">
-      <span>{location}</span>
-      <span>{email}</span>
-      <span>{phone}</span>
-      <a>{linkedin}</a>
-    </div>           // separators rendered via ::after "•"
-  </header>
-
-  {summary && <section><h2>Summary</h2><p>{summary}</p></section>}
-
-  <section>
-    <h2>Experience</h2>
-    {experience.map(role => (
-      <div class="r-role">
-        <div class="r-role-head">
-          <div class="r-role-left"><strong>{title}</strong>, {company}</div>
-          <div class="r-role-right">{start} – {end}{location && ` • ${location}`}</div>
-        </div>
-        <ul>{bullets.map(b => <li>{b}</li>)}</ul>
-      </div>
-    ))}
-  </section>
-
-  <section><h2>Education</h2>...</section>
-  <section><h2>Skills</h2><p class="r-skills">{skills.join(", ")}</p></section>
-  {extras…}
-</article>
-```
-
-## 5. Print & screen CSS (`src/index.css`)
-
-Replace the current `@media print` block. Apply the same typographic rules on screen inside `.resume-print` so the preview is WYSIWYG.
-
-```css
-@page { size: letter; margin: 0.35in; }
-
-.resume-print {
-  font-family: "Calibri", "Arial", "Helvetica", sans-serif;
-  font-size: 11.5pt;
-  line-height: 1.15;
-  color: #000;
-  background: #fff;
-}
-
-.resume-print h1 { font-size: 24pt; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-.resume-print .r-title { font-size: 12pt; margin-top: 2px; }
-.resume-print .r-contact {
-  display: flex; flex-wrap: wrap; gap: 0 10px;
-  font-size: 10.5pt; margin-top: 4px;
-}
-.resume-print .r-contact > * + *::before { content: "• "; margin-right: 6px; color: #000; }
-
-.resume-print h2 {
-  font-size: 13pt; font-weight: 700; text-transform: uppercase;
-  border-bottom: 1px solid #000;
-  margin: 8px 0 4px; padding-bottom: 1px; letter-spacing: 0.02em;
-}
-
-.resume-print .r-role { margin-bottom: 6px; }
-.resume-print .r-role-head { display: flex; justify-content: space-between; gap: 12px; }
-.resume-print .r-role-left { font-weight: 600; }
-.resume-print .r-role-right { white-space: nowrap; font-size: 11pt; }
-
-.resume-print ul { margin: 2px 0 0; padding-left: 16px; list-style: disc; }
-.resume-print li { margin: 0 0 2px; }
-
-.resume-print .r-skills { margin: 0; }
-
-@media print {
-  body * { visibility: hidden; }
-  .resume-print, .resume-print * { visibility: visible; }
-  .resume-print { position: absolute; inset: 0; padding: 0; }
-  .page-break-indicator, .page-fit-badge { display: none !important; }
-}
-```
-
-## 6. Page-break overlay & live badge
-
-In `Tailor.tsx`, wrap the document:
-
-```tsx
-<div ref={wrapRef} className="relative bg-white shadow-sm">
-  <ResumeDocument ref={docRef} resume={resume} />
-  {/* dashed line at 1 page */}
-  <div className="page-break-indicator" style={{ top: pageHeightPx }} />
-</div>
-```
-
-- `pageHeightPx` = (11in − 2 × 0.35in) × 96 = ~998px (computed once).
-- A small `useLayoutEffect` measures `docRef.current.scrollHeight` after every render of `resume`/edits and computes `overflowLines = Math.ceil((scrollHeight - pageHeightPx) / lineHeightPx)`.
-- Badge in Final Preview header: `Fits 1 page ✓` (green) or `Overflows by ~N lines` (red).
-- The dashed line is `border-top: 2px dashed #dc2626;` with an absolutely-positioned `Page 2 →` label that only shows when `overflowLines > 0`.
-
-## 7. Backward compatibility
-
-- If the edge function's structured `resume` is missing (older saved versions / failures), fall back to rendering `finalResume` inside a `<pre>` with the same `.resume-print` container so print still works.
-- Saved versions list keeps showing `tailored_text`; if `tailored_json` exists on a saved row, allow expanding it into the structured view.
-
-## Technical Details
-
-Files touched:
-- `supabase/functions/tailor-resume/index.ts` — extend tool schema, update prompts, return `{ suggestions, resume }`.
-- `src/lib/types.ts` — add `TailoredResume` type.
-- `src/components/ResumeDocument.tsx` — new.
-- `src/pages/Tailor.tsx` — use structured resume in preview; add page-break overlay + badge; keep suggestion UI as-is.
-- `src/index.css` — replace print block with the rules above; mirror on screen via `.resume-print`.
-- New migration: `alter table tailored_resumes add column tailored_json jsonb;`
-
-Out of scope: changing the Master Resume editor (still plain text in `settings.base_resume`).
+- Multi-page resumes, template switching, cover letters, drag-to-reorder roles. Can be follow-ups if you want them.
