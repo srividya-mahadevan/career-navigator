@@ -15,6 +15,10 @@ import { cn } from "@/lib/utils";
 import ResumeDocument from "@/components/ResumeDocument";
 import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
 import { exportResumeDocx } from "@/lib/exportDocx";
+import { Textarea } from "@/components/ui/textarea";
+import SimplicityAudit from "@/components/SimplicityAudit";
+import KeywordGap from "@/components/KeywordGap";
+import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
 
 interface PrevTailored {
   id: string;
@@ -50,6 +54,8 @@ export default function Tailor() {
   const [contentHeight, setContentHeight] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
@@ -90,6 +96,8 @@ export default function Tailor() {
       setDecisions({});
       setEdited({});
       setDescExpanded(false);
+      setInstructions("");
+      setTalkingPoints(null);
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
@@ -105,12 +113,19 @@ export default function Tailor() {
     setGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
-        body: { job_id: job.id },
+        body: { job_id: job.id, instructions: instructions.trim() || undefined },
       });
       if (error) throw error;
-      const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
+      const result = data as {
+        suggestions: Suggestion[];
+        resume: TailoredResume;
+        talking_points?: TalkingPoints;
+        provider?: string;
+        warning?: string;
+      };
       setSuggestions(result.suggestions ?? []);
       setResume(result.resume ? sanitizeResume(result.resume) : null);
+      setTalkingPoints(result.talking_points ?? null);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -174,6 +189,7 @@ export default function Tailor() {
       tailored_text: finalText,
       tailored_json: resume as unknown as never,
       accepted_suggestions: accepted as unknown as never,
+      live_instructions: instructions.trim() || null,
     }]);
     if (error) toast.error(error.message);
     else {
@@ -335,7 +351,29 @@ export default function Tailor() {
           </Card>
 
           {/* AI Suggestions */}
-          <Card className="rounded-xl">
+          <div className="space-y-4">
+            <Card className="rounded-xl">
+              <CardHeader className="pb-3">
+                <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-blue-600" />
+                  Specific Instructions for this Version
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Optional — passed to the AI as a top-priority constraint.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  placeholder="e.g. Focus on RAG experience and B2B SaaS GTM launches"
+                  rows={3}
+                  className="resize-none text-sm"
+                />
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-xl">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold text-foreground inline-flex items-center gap-2">
@@ -433,7 +471,8 @@ export default function Tailor() {
                 })
               )}
             </CardContent>
-          </Card>
+            </Card>
+          </div>
         </div>
 
         {/* Resume Preview */}
@@ -489,6 +528,15 @@ export default function Tailor() {
             </CardContent>
           </Card>
         )}
+
+        {/* Strategic insights */}
+        {resume && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <SimplicityAudit resume={resume} />
+            <KeywordGap jobDescription={job.description ?? ""} resume={resume} />
+          </div>
+        )}
+        {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
 
         {/* Saved versions */}
         {previous.length > 0 && (

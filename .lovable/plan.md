@@ -1,86 +1,72 @@
-## Goal
+## Production polish: PIN lock, smart tailoring, exports, insights, branding
 
-Restyle the **Tailor Resume** screen (`src/pages/Tailor.tsx`) to match the uploaded mockup pixel-by-pixel, and have it automatically load the **most recently scraped job** when the user clicks "Tailor Resume" in the sidebar (no jobId in URL needed).
+### 1. PIN lock screen (gates everything)
 
-The latest scraped job (verified in DB) is:
-- **Senior Manager — Solution & Product Marketing** at **Beghou**, Toronto, ON · `local_gta` scope.
+- New `src/components/PinGate.tsx`: full-screen 4-digit PIN UI. Default PIN `1234` (constant; no env needed).
+- Wrap `<App />` in `src/main.tsx` so the gate runs **before** `QueryClientProvider`/`BrowserRouter`. While locked, none of the route components mount → no Supabase calls fire.
+- Persist `localStorage["pmm.unlocked"] = "1"` on success. Add a small "Lock" button in the sidebar footer to clear it.
 
-## Routing change
+### 2. SPA fallback
 
-- `/tailor` (currently shows `TailorIndex`, the master-resume editor) → becomes the new tailor workspace, defaulting to the most recent job.
-- Move the master-resume editor out of the navigation entry-point. Keep `TailorIndex` reachable only as a fallback "no jobs yet" state inside the workspace.
-- `/tailor/:jobId` keeps working for direct deep-links to a specific job (e.g. from the Job Feed "Tailor" button).
-- The sidebar "Tailor Resume" link continues to point at `/tailor`.
+- Add `vercel.json` at the repo root:
+  ```json
+  { "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+  ```
 
-In `Tailor.tsx`, when `jobId` is missing, query the latest job:
+### 3. Smart tailoring (instructions + simplicity audit)
+
+- **DB migration**: `ALTER TABLE tailored_resumes ADD COLUMN live_instructions text;`
+- **Tailor.tsx**:
+  - Add a `<Textarea>` "Specific Instructions for this Version" above AI Suggestions, placeholder "e.g. Focus on RAG experience".
+  - Pass `instructions` in the `supabase.functions.invoke("tailor-resume", { body: { job_id, instructions } })` call.
+  - Save into `live_instructions` on `Save`.
+  - Render a **Simplicity Audit** card: scans final resume bullets; flags any sentence > 25 words or containing jargon list (`synergy, leverage, stakeholder alignment, holistic, ideate, unlock, paradigm, robust, seamless, mission-critical, …`). Also surfaces % of bullets starting with a strong verb.
+- **Edge function `tailor-resume`**: accept `instructions`, inject a `USER PRIORITY CONSTRAINT` block at the top of the user prompt + add a system rule: "Sentences ≤25 words; outcome-led; no jargon (synergy/leverage/holistic/etc.); strong past-tense verbs."
+
+### 4. Job feed — date filter + GTA enforcement
+
+- `JobFeed.tsx` already has Date Posted dropdown + Newest/Oldest sort — keep as-is, just verify wiring.
+- `supabase/functions/scan-jobs/index.ts` already enforces: Remote → accept across NA; Hybrid/On-site → only if location matches GTA tokens. Extend the GTA token list to include `north york, scarborough, etobicoke, vaughan, markham, brampton` (still treats "GTA" / "Toronto" / "Mississauga" as required tokens per spec). Re-derive scope after filtering (already done).
+
+### 5. Executive export overhaul
+
+- **PDF (browser print)**: rewrite `@media print` block in `src/index.css` to:
+  - Single column, 1-inch margins (`@page { size: Letter; margin: 1in; }`).
+  - Body font: `Inter, "Helvetica Neue", Arial, sans-serif` (with serif fallback option `Source Serif Pro, Georgia` controlled by a class on `.resume-print`).
+  - Hide everything except `.resume-print` when printing.
+  - Strip any "Lovable" / footer / chrome.
+- **DOCX (`src/lib/exportDocx.ts`)**: keep the current docx-js approach but:
+  - Define real **paragraph styles** with IDs `Heading1`, `Heading2`, `Normal` so Word's Styles pane shows them.
+  - Apply `heading: HeadingLevel.HEADING_1` to section titles instead of manual bold runs.
+  - 1" page margins (`1440` DXA on all sides).
+  - Single column, no tables-as-layout, no author metadata mentioning Lovable (set `creator: "PMM Career Agent"`, `description: ""`).
+- **index.html**: replace `<title>`, meta description, author, og tags with neutral PMM Career Agent copy. Remove Lovable og image.
+
+### 6. Strategic insights (post-tailoring cards)
+
+In `Tailor.tsx`, after a successful generate, render two new cards below the workspace:
+
+- **Keyword Gap Heatmap**: tokenize JD (lowercase, drop stopwords, keep n-grams 1–2), compare against resume text, render top ~25 keywords as colored pills — green (present), amber (partial/synonym), red (missing). Pure client-side, no extra AI call.
+- **Interview Cheat Sheet**: a second tool call (or extend `return_tailored` schema) returning `{ pitch_30s: string, behavioral_questions: string[3] }`. Render as a compact card with copy buttons.
+
+Schema extension on `return_tailored`:
 ```ts
-supabase.from("jobs")
-  .select("*")
-  .order("first_seen_at", { ascending: false })
-  .limit(1).maybeSingle()
+talking_points: {
+  pitch_30s: string,
+  behavioral_questions: string[]   // exactly 3
+}
 ```
-If none exists, render a friendly "No jobs scraped yet — run a scan in Job Feed" empty state.
 
-## Visual redesign of `Tailor.tsx`
+### 7. Branding
 
-Match the screenshot exactly. Light theme, white cards with subtle border, rounded-xl, soft shadow.
+- Generate a minimalist circular "IQ" mark at `public/favicon.png` (transparent PNG, 512×512) and link from `index.html`:
+  ```html
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  ```
+- Update sidebar logo text from "JobTailor" to "PMM Career Agent".
 
-### Header bar (sticky, white, no border on left/right — only bottom)
-- Breadcrumb row (small, gray): `Job Feed › {title} — {company}` with Job Feed as a link.
-- H1 (`text-2xl font-semibold`): job title.
-- Sub-row: company name (gray), then amber pill `⏱ {N} suggestions pending` (only if `pendingCount > 0`).
-- Right-side action group: outlined `Save` (save icon), outlined `PDF` (file-text icon), outlined `DOCX` (file-down icon), filled blue `↻ Regenerate` (refresh-cw icon) — all `rounded-md`, ~36px tall, icon + label.
+### Files touched
 
-### Two-column workspace (`grid lg:grid-cols-2 gap-6`)
-
-**Left card — "Job Description"**
-- Card header row:
-  - Left: bold "Job Description" + tiny subtitle "Source: LinkedIn" beneath it.
-  - Right: outlined `↗ Open` button linking to `job.url` (target=_blank).
-- Meta row: small icons inline — `🏢 {company}` · `📍 {location}` · pink rounded pill **work_type** (capitalised: "Remote"/"Hybrid"/"On-site") · blue rounded pill with globe icon `Remote NA` or amber pill `Local GTA` (driven by `job.scope`).
-- Tag row below: light-blue "New" pill if `job.status === "new"`.
-- Description: clamp to ~6 lines with CSS line-clamp; show "▾ Read more" / "▴ Show less" toggle.
-
-**Right card — "AI Suggestions"**
-- Card header: sparkles icon + "AI Suggestions" + amber "{N} pending" badge on the right.
-- Stack of nested suggestion cards (one per `Suggestion`), each:
-  - Tiny caps section label (gray, tracking-wide) e.g. `SUMMARY`, `EXPERIENCE — SHOPIFY`.
-  - Top-right pair of small icon buttons: green ✓ (accept) and red ✕ (reject) — both ~28px circles. Active state uses solid color background, inactive is outlined.
-  - "Original" line: red strikethrough text on `bg-red-50` rounded box.
-  - "Suggested" line: green text on `bg-green-50` rounded box. **Inline contentEditable** (not a textarea) so users can tweak in place — commit on blur.
-- Empty state (no suggestions yet): keep the existing "Ready to tailor" card with the Generate button.
-
-### Resume Preview card (full-width, below the two columns)
-- Card header:
-  - Left: bold "Resume Preview" + small gray subtitle "Click any text to edit inline · Changes auto-sanitize name and location".
-  - Right: red pill `⚠ Exceeds one page` when `overflowPx > 0`, green pill `✓ Fits one page` otherwise.
-- Backdrop: `bg-slate-100 rounded-lg p-8` containing the centered US-Letter white page with shadow (already implemented).
-- Resume body styling tweaks to match the screenshot:
-  - Centered name, centered role subtitle, centered contact row with `·` separators.
-  - Section headers (`SUMMARY`, `EXPERIENCE`, etc.) in caps, blue color, with blue underline that spans the full content width.
-  - Company line: blue (`text-blue-600`) "Company · Location".
-  - Dates right-aligned on the same row as job title.
-  - "+ Add bullet" link in blue.
-- Page-break dashed red line + "Page 2 →" marker stays as-is.
-
-### Saved versions section
-- Collapse into a single bar at the bottom: `🕒 Saved versions for this job  [count badge]  ▾`.
-- Click to expand into the existing list of `<details>` items.
-
-## Files to change
-
-1. **`src/pages/Tailor.tsx`** — full rewrite of the JSX/layout per above. Logic (generate, save, exportDocx, suggestion decisions, sanitize, page-fit measurement) is reused as-is.
-2. **`src/App.tsx`** — change `/tailor` route to render `Tailor` (instead of `TailorIndex`). Keep `/tailor/:jobId`.
-3. **`src/index.css`** — add small additions for resume-print: centered header (`r-header { text-align: center }`), blue caps section headers with blue underline, blue company text. Plus utility classes for the suggestion accept/reject pill buttons if not covered by Tailwind already.
-4. **`src/components/ResumeDocument.tsx`** — minor: ensure header/contact row centered alignment uses the new CSS; no behavior change. Make company line render in blue and put the date on the right of the role title row (already does — just style adjustment).
-5. **Master Resume editor** — keep accessible via the **Settings → Master Resume** sub-tab (already exists). No nav entry needed since `/tailor` no longer routes there. `TailorIndex` file kept for now (used as deep-link fallback target inside the empty state CTA).
-
-## Acceptance criteria
-
-- Visiting `/tailor` automatically loads the most recent scraped job (Beghou — Senior Manager Solution & Product Marketing) and shows it in the new layout.
-- Header shows breadcrumb, title, company, amber "pending" pill (when suggestions exist), and the four action buttons in the order Save · PDF · DOCX · Regenerate.
-- Job Description and AI Suggestions sit side-by-side on `lg:` breakpoint, stacked on mobile.
-- Each AI Suggestion card shows the section label, ✓/✕ buttons, red strikethrough original, and editable green suggestion — exactly like the screenshot.
-- Resume Preview retains current functionality (inline edit, sanitize, page-fit badge, dashed page-break line, DOCX/PDF export).
-- Saved versions collapse into a single expandable bar at the bottom.
-- No backend, schema, or edge-function changes.
+- New: `src/components/PinGate.tsx`, `src/components/SimplicityAudit.tsx`, `src/components/KeywordGap.tsx`, `src/components/InterviewCheatSheet.tsx`, `vercel.json`, `public/favicon.png`
+- Edited: `src/main.tsx`, `src/App.tsx`, `src/components/AppLayout.tsx`, `src/pages/Tailor.tsx`, `src/pages/JobFeed.tsx` (verify only), `src/lib/exportDocx.ts`, `src/index.css`, `index.html`, `supabase/functions/tailor-resume/index.ts`, `supabase/functions/scan-jobs/index.ts`
+- Migration: add `live_instructions text` to `tailored_resumes`

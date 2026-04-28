@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Briefcase, Settings as SettingsIcon, Wand2, Menu, FileText, Zap, ChevronLeft, ChevronRight } from "lucide-react";
+import { Briefcase, Settings as SettingsIcon, Wand2, Menu, Lock, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { supabase } from "@/integrations/supabase/client";
+import { lockApp } from "./PinGate";
 
 const navItems = [
   { to: "/", label: "Job Feed", icon: Briefcase, end: true },
@@ -41,10 +42,10 @@ function SidebarContents({ collapsed, onToggle }: { collapsed: boolean; onToggle
     <div className="flex h-full flex-col">
       <div className={cn("h-16 flex items-center border-b border-sidebar-border shrink-0", collapsed ? "px-3 justify-center" : "px-5")}>
         <div className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-lg bg-slate-900 flex items-center justify-center text-white shrink-0">
-            <FileText className="h-4.5 w-4.5" strokeWidth={2.25} />
+          <div className="h-9 w-9 rounded-lg bg-slate-900 flex items-center justify-center text-white shrink-0 text-[11px] font-bold tracking-tight">
+            IQ
           </div>
-          {!collapsed && <div className="text-base font-bold tracking-tight text-sidebar-foreground">JobTailor</div>}
+          {!collapsed && <div className="text-base font-bold tracking-tight text-sidebar-foreground">PMM Career Agent</div>}
         </div>
       </div>
 
@@ -104,10 +105,12 @@ function SidebarContents({ collapsed, onToggle }: { collapsed: boolean; onToggle
         <div className={cn("flex items-center mt-2", collapsed ? "flex-col gap-2" : "justify-between")}>
           <button
             type="button"
+            onClick={lockApp}
             className="h-8 w-8 rounded-full border border-sidebar-border bg-background flex items-center justify-center text-muted-foreground hover:text-foreground"
-            aria-label="Quick action"
+            aria-label="Lock app"
+            title="Lock app"
           >
-            <Zap className="h-3.5 w-3.5" />
+            <Lock className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -162,10 +165,10 @@ export default function AppLayout() {
             </SheetContent>
           </Sheet>
           <div className="ml-2 flex items-center gap-2">
-            <div className="h-7 w-7 rounded-md bg-slate-900 flex items-center justify-center text-white">
-              <FileText className="h-3.5 w-3.5" />
+            <div className="h-7 w-7 rounded-md bg-slate-900 flex items-center justify-center text-white text-[10px] font-bold">
+              IQ
             </div>
-            <div className="text-sm font-bold">JobTailor</div>
+            <div className="text-sm font-bold">PMM Career Agent</div>
           </div>
         </div>
         <Outlet />

@@ -212,7 +212,10 @@ Deno.serve(async (req) => {
     //  - Remote → ACCEPT (search already restricted to US/Canada)
     //  - Hybrid/On-site → ACCEPT only if location contains a GTA token
     //  - Unknown work-type → fall back to scope === "local_gta" only (safer default)
-    const GTA_TOKENS = ["toronto", "greater toronto", "gta", "mississauga"];
+    const GTA_TOKENS = [
+      "toronto", "greater toronto", "gta", "mississauga",
+      "north york", "scarborough", "etobicoke", "vaughan", "markham", "brampton",
+    ];
     const inGTA = (loc: string | null) =>
       !!loc && GTA_TOKENS.some((t) => loc.toLowerCase().includes(t));
     const kindOf = (wt: string | null): "remote" | "hybrid" | "onsite" | "unknown" => {

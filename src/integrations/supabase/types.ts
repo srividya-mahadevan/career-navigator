@@ -140,6 +140,7 @@ export type Database = {
           created_at: string
           id: string
           job_id: string
+          live_instructions: string | null
           tailored_json: Json | null
           tailored_text: string
         }
@@ -148,6 +149,7 @@ export type Database = {
           created_at?: string
           id?: string
           job_id: string
+          live_instructions?: string | null
           tailored_json?: Json | null
           tailored_text: string
         }
@@ -156,6 +158,7 @@ export type Database = {
           created_at?: string
           id?: string
           job_id?: string
+          live_instructions?: string | null
           tailored_json?: Json | null
           tailored_text?: string
         }
