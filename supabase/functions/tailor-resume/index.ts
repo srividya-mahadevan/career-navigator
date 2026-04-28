@@ -443,7 +443,7 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
