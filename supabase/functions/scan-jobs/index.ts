@@ -46,33 +46,18 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
 }
 
 
+// valig~linkedin-jobs-scraper "remote" codes: 1 = on-site, 2 = remote, 3 = hybrid
 const WORK_TYPE_CODES: Record<string, string> = {
+  onsite: "1",
   remote: "2",
   hybrid: "3",
-  onsite: "1",
 };
 
-function buildLinkedInUrl(opts: {
-  title: string;
-  location: string;
-  workTypes: string[]; // ["remote","hybrid","onsite"]
-}): string {
-  const cleanTitle = opts.title.trim().replace(/["']/g, "");
-  const keywords = `"${cleanTitle}"`;
-  const params = new URLSearchParams({
-    keywords,
-    location: opts.location,
-    f_TPR: "r86400",
-    sortBy: "DD",
-  });
-  // Only set f_WT when it's a meaningful subset (not all three)
-  const codes = opts.workTypes
-    .map((w) => WORK_TYPE_CODES[w])
-    .filter(Boolean);
-  if (codes.length > 0 && codes.length < 3) {
-    params.set("f_WT", codes.join(","));
-  }
-  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+function workTypeCodes(workTypes: string[]): string[] {
+  const codes = workTypes.map((w) => WORK_TYPE_CODES[w]).filter(Boolean);
+  // If all three (or none) are selected, omit the filter so the actor returns everything.
+  if (codes.length === 0 || codes.length >= 3) return [];
+  return codes;
 }
 
 function deriveScope(location: string): "remote_na" | "local_gta" {
