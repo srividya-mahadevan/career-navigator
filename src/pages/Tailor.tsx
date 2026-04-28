@@ -106,6 +106,8 @@ export default function Tailor() {
       setDescExpanded(false);
       setInstructions("");
       setTalkingPoints(null);
+      setAppliedInstructions("");
+      setAtsView(false);
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
@@ -120,8 +122,20 @@ export default function Tailor() {
     }
     setGenerating(true);
     try {
+      // Compute red gaps + simplicity flags from the CURRENT resume (if any) so the
+      // AI can re-prioritize. On first generate, both will be empty and the AI does a normal pass.
+      const redGaps = resume && job.description
+        ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
+        : [];
+      const simplicityFlags = resume ? computeFlags(resume) : [];
+      const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
-        body: { job_id: job.id, instructions: instructions.trim() || undefined },
+        body: {
+          job_id: job.id,
+          instructions: trimmedInstr || undefined,
+          red_gaps: redGaps,
+          simplicity_flags: simplicityFlags,
+        },
       });
       if (error) throw error;
       const result = data as {
@@ -134,6 +148,7 @@ export default function Tailor() {
       setSuggestions(result.suggestions ?? []);
       setResume(result.resume ? sanitizeResume(result.resume) : null);
       setTalkingPoints(result.talking_points ?? null);
+      setAppliedInstructions(trimmedInstr);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
