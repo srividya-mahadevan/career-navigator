@@ -6,21 +6,32 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { TagInput } from "@/components/TagInput";
 import { toast } from "sonner";
 import { Loader2, Save, ShieldAlert } from "lucide-react";
-import type { Settings as SettingsRow } from "@/lib/types";
+import type { Settings as SettingsRow, WorkType } from "@/lib/types";
 
 const empty: SettingsRow = {
   id: 1,
   gemini_key: "",
   apify_token: "",
-  apify_actor_id: "bebity~linkedin-jobs-scraper",
+  apify_actor_id: "valig~linkedin-jobs-scraper",
   target_titles: ["Senior Product Marketing", "Customer Success"],
+  exact_titles: ["Product Marketing", "Customer Success"],
+  locations: ["United States", "Canada", "Greater Toronto Area"],
+  work_types: ["remote", "hybrid", "onsite"],
   base_resume: "",
   notify_enabled: true,
   updated_at: new Date().toISOString(),
 };
+
+const LOCATION_PRESETS = ["United States", "Canada", "Greater Toronto Area"];
+const WORK_TYPE_OPTIONS: { value: WorkType; label: string }[] = [
+  { value: "remote", label: "Remote" },
+  { value: "hybrid", label: "Hybrid" },
+  { value: "onsite", label: "On-site" },
+];
 
 export default function Settings() {
   const [data, setData] = useState<SettingsRow>(empty);
@@ -128,17 +139,83 @@ export default function Settings() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Target Job Titles</CardTitle>
+            <CardTitle>Search Filters</CardTitle>
             <CardDescription>
-              Each title is searched twice: once for Remote (US/Canada) and once for Hybrid/On-site (GTA).
+              Apify uses these to narrow the LinkedIn scrape, then a strict title filter runs before saving so only matching roles are kept.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <TagInput
-              value={data.target_titles}
-              onChange={(target_titles) => setData({ ...data, target_titles })}
-              placeholder="Type a role and press Enter…"
-            />
+          <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <Label>Locations</Label>
+              <TagInput
+                value={data.locations}
+                onChange={(locations) => setData({ ...data, locations })}
+                placeholder="Add a location and press Enter…"
+              />
+              <div className="flex flex-wrap gap-2 pt-1">
+                {LOCATION_PRESETS.map((loc) => {
+                  const active = data.locations.includes(loc);
+                  return (
+                    <Button
+                      key={loc}
+                      type="button"
+                      variant={active ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() =>
+                        setData({
+                          ...data,
+                          locations: active
+                            ? data.locations.filter((l) => l !== loc)
+                            : [...data.locations, loc],
+                        })
+                      }
+                    >
+                      {loc}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Work Type</Label>
+              <div className="flex flex-wrap gap-4 pt-1">
+                {WORK_TYPE_OPTIONS.map(({ value, label }) => {
+                  const checked = data.work_types.includes(value);
+                  return (
+                    <label
+                      key={value}
+                      className="flex items-center gap-2 text-sm cursor-pointer"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(c) =>
+                          setData({
+                            ...data,
+                            work_types: c
+                              ? [...data.work_types, value]
+                              : data.work_types.filter((w) => w !== value),
+                          })
+                        }
+                      />
+                      {label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Exact Job Titles</Label>
+              <TagInput
+                value={data.exact_titles}
+                onChange={(exact_titles) => setData({ ...data, exact_titles })}
+                placeholder="e.g. Product Marketing"
+              />
+              <p className="text-xs text-muted-foreground">
+                A scraped job is kept only if its title contains one of these phrases (case-insensitive).
+              </p>
+            </div>
           </CardContent>
         </Card>
 

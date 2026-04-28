@@ -39,11 +39,16 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
   return (await res.json()) as ApifyJob[];
 }
 
+const WORK_TYPE_CODES: Record<string, string> = {
+  remote: "2",
+  hybrid: "3",
+  onsite: "1",
+};
+
 function buildLinkedInUrl(opts: {
   title: string;
   location: string;
-  geoId?: string;
-  remote?: boolean;
+  workTypes: string[]; // ["remote","hybrid","onsite"]
 }): string {
   const cleanTitle = opts.title.trim().replace(/["']/g, "");
   const keywords = `"${cleanTitle}"`;
@@ -53,9 +58,22 @@ function buildLinkedInUrl(opts: {
     f_TPR: "r86400",
     sortBy: "DD",
   });
-  if (opts.remote) params.set("f_WT", "2");
-  if (opts.geoId) params.set("geoId", opts.geoId);
+  // Only set f_WT when it's a meaningful subset (not all three)
+  const codes = opts.workTypes
+    .map((w) => WORK_TYPE_CODES[w])
+    .filter(Boolean);
+  if (codes.length > 0 && codes.length < 3) {
+    params.set("f_WT", codes.join(","));
+  }
   return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+}
+
+function deriveScope(location: string): "remote_na" | "local_gta" {
+  const l = location.toLowerCase();
+  if (l.includes("toronto") || l.includes("gta") || l.includes("ontario")) {
+    return "local_gta";
+  }
+  return "remote_na";
 }
 
 function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
@@ -103,75 +121,74 @@ Deno.serve(async (req) => {
   try {
     const { data: settings, error: sErr } = await supabase
       .from("settings")
-      .select("apify_token, apify_actor_id, target_titles")
+      .select("apify_token, apify_actor_id, target_titles, exact_titles, locations, work_types")
       .eq("id", 1)
       .maybeSingle();
     if (sErr) throw sErr;
     if (!settings?.apify_token) throw new Error("Apify token not configured. Add it in Settings.");
     if (!settings.apify_actor_id) throw new Error("Apify actor ID not configured.");
-    const titles: string[] = settings.target_titles ?? [];
-    if (!titles.length) throw new Error("No target job titles configured. Add some in Settings.");
 
-    const allRows: ReturnType<typeof toRow>[] = [];
+    const exactTitles: string[] = (settings.exact_titles?.length
+      ? settings.exact_titles
+      : settings.target_titles ?? []
+    ).map((t: string) => (t ?? "").trim()).filter(Boolean);
+    const locations: string[] = (settings.locations ?? [])
+      .map((l: string) => (l ?? "").trim()).filter(Boolean);
+    const workTypes: string[] = (settings.work_types ?? [])
+      .map((w: string) => (w ?? "").trim().toLowerCase()).filter(Boolean);
+
+    if (!exactTitles.length) throw new Error("No exact job titles configured. Add some in Settings.");
+    if (!locations.length) throw new Error("No locations configured. Add at least one in Settings.");
+    if (!workTypes.length) throw new Error("No work types selected. Pick at least one in Settings.");
+
+    const allRows: NonNullable<ReturnType<typeof toRow>>[] = [];
     let attempts = 0;
     let failures = 0;
     let lastError = "";
 
-    const runBranch = async (
-      title: string,
-      scope: "remote_na" | "local_gta",
-      url: string,
-    ) => {
-      try {
-        console.log(`[scan-jobs] ${scope} "${title}" → ${url}`);
-        const items = await runApify(settings.apify_token, settings.apify_actor_id, {
-          urls: [url],
-          count: 40,
-          proxy: { useApifyProxy: true },
-        });
-        console.log(`[scan-jobs] ${scope} "${title}" returned ${items.length} items`);
-        for (const item of items) {
-          const row = toRow(item, scope);
-          if (row) allRows.push(row);
-        }
-      } catch (e) {
-        failures++;
-        lastError = e instanceof Error ? e.message : String(e);
-        console.error(`${scope} scrape failed for "${title}":`, e);
-      }
-      attempts++;
-    };
-
-    for (const rawTitle of titles) {
-      const title = (rawTitle ?? "").trim();
+    for (const rawTitle of exactTitles) {
+      const title = rawTitle.trim();
       if (!title) continue;
 
-      // Remote NA: US + Canada, Remote only
-      await runBranch(title, "remote_na", buildLinkedInUrl({
-        title,
-        location: "United States",
-        remote: true,
-      }));
-      await runBranch(title, "remote_na", buildLinkedInUrl({
-        title,
-        location: "Canada",
-        remote: true,
-      }));
-
-      // Local GTA: any work type
-      await runBranch(title, "local_gta", buildLinkedInUrl({
-        title,
-        location: "Greater Toronto Area, Canada",
-      }));
+      for (const location of locations) {
+        const url = buildLinkedInUrl({ title, location, workTypes });
+        const scope = deriveScope(location);
+        try {
+          console.log(`[scan-jobs] "${title}" @ ${location} (${scope}) → ${url}`);
+          const items = await runApify(settings.apify_token, settings.apify_actor_id, {
+            urls: [url],
+            count: 40,
+            proxy: { useApifyProxy: true },
+          });
+          console.log(`[scan-jobs] "${title}" @ ${location} returned ${items.length} items`);
+          for (const item of items) {
+            const row = toRow(item, scope);
+            if (row) allRows.push(row);
+          }
+        } catch (e) {
+          failures++;
+          lastError = e instanceof Error ? e.message : String(e);
+          console.error(`Scrape failed for "${title}" @ ${location}:`, e);
+        }
+        attempts++;
+      }
     }
 
     if (attempts > 0 && failures === attempts) {
       throw new Error(`All Apify scrapes failed. Last error: ${lastError}`);
     }
 
+    // STRICT post-filter: title must contain one of the exact phrases (case-insensitive)
+    const needles = exactTitles.map((t) => t.toLowerCase());
+    const beforeStrict = allRows.length;
+    const strict = allRows.filter((r) =>
+      needles.some((n) => r.title.toLowerCase().includes(n))
+    );
+    console.log(`[scan-jobs] strict filter dropped ${beforeStrict - strict.length} of ${beforeStrict} rows`);
+
     // Dedupe by URL within this batch (last wins)
     const byUrl = new Map<string, NonNullable<ReturnType<typeof toRow>>>();
-    for (const r of allRows) if (r) byUrl.set(r.url, r);
+    for (const r of strict) byUrl.set(r.url, r);
     const rows = Array.from(byUrl.values());
 
     // Find which URLs already exist so we count truly-new vs duplicates
@@ -193,6 +210,8 @@ Deno.serve(async (req) => {
     }
 
     const counts = {
+      total_scraped: beforeStrict,
+      after_strict: strict.length,
       remote_na: {
         new: truly_new.filter((r) => r.scope === "remote_na").length,
         total: rows.filter((r) => r.scope === "remote_na").length,

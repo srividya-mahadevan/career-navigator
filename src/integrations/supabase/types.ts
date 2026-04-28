@@ -23,7 +23,7 @@ export type Database = {
           first_seen_at: string
           id: string
           location: string | null
-          scope: string
+          scope: string | null
           status: string
           title: string
           url: string
@@ -37,7 +37,7 @@ export type Database = {
           first_seen_at?: string
           id?: string
           location?: string | null
-          scope: string
+          scope?: string | null
           status?: string
           title: string
           url: string
@@ -51,7 +51,7 @@ export type Database = {
           first_seen_at?: string
           id?: string
           location?: string | null
-          scope?: string
+          scope?: string | null
           status?: string
           title?: string
           url?: string
@@ -97,31 +97,40 @@ export type Database = {
           apify_actor_id: string | null
           apify_token: string | null
           base_resume: string | null
+          exact_titles: string[]
           gemini_key: string | null
           id: number
+          locations: string[]
           notify_enabled: boolean
           target_titles: string[]
           updated_at: string
+          work_types: string[]
         }
         Insert: {
           apify_actor_id?: string | null
           apify_token?: string | null
           base_resume?: string | null
+          exact_titles?: string[]
           gemini_key?: string | null
           id?: number
+          locations?: string[]
           notify_enabled?: boolean
           target_titles?: string[]
           updated_at?: string
+          work_types?: string[]
         }
         Update: {
           apify_actor_id?: string | null
           apify_token?: string | null
           base_resume?: string | null
+          exact_titles?: string[]
           gemini_key?: string | null
           id?: number
+          locations?: string[]
           notify_enabled?: boolean
           target_titles?: string[]
           updated_at?: string
+          work_types?: string[]
         }
         Relationships: []
       }
