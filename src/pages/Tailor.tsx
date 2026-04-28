@@ -126,6 +126,7 @@ export default function Tailor() {
       setBaseResume(s?.base_resume ?? "");
       // Reset per-job state
       setSuggestions([]);
+      setShowAllSuggestions(false);
       setResume(null);
       setDecisions({});
       setEdited({});
