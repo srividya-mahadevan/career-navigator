@@ -14,7 +14,149 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      jobs: {
+        Row: {
+          company: string | null
+          created_at: string
+          date_posted: string | null
+          description: string | null
+          first_seen_at: string
+          id: string
+          location: string | null
+          scope: string
+          status: string
+          title: string
+          url: string
+          work_type: string | null
+        }
+        Insert: {
+          company?: string | null
+          created_at?: string
+          date_posted?: string | null
+          description?: string | null
+          first_seen_at?: string
+          id?: string
+          location?: string | null
+          scope: string
+          status?: string
+          title: string
+          url: string
+          work_type?: string | null
+        }
+        Update: {
+          company?: string | null
+          created_at?: string
+          date_posted?: string | null
+          description?: string | null
+          first_seen_at?: string
+          id?: string
+          location?: string | null
+          scope?: string
+          status?: string
+          title?: string
+          url?: string
+          work_type?: string | null
+        }
+        Relationships: []
+      }
+      scan_runs: {
+        Row: {
+          error: string | null
+          finished_at: string | null
+          id: string
+          new_count: number
+          scope: string | null
+          started_at: string
+          total_count: number
+          trigger: string
+        }
+        Insert: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          new_count?: number
+          scope?: string | null
+          started_at?: string
+          total_count?: number
+          trigger?: string
+        }
+        Update: {
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          new_count?: number
+          scope?: string | null
+          started_at?: string
+          total_count?: number
+          trigger?: string
+        }
+        Relationships: []
+      }
+      settings: {
+        Row: {
+          apify_actor_id: string | null
+          apify_token: string | null
+          base_resume: string | null
+          gemini_key: string | null
+          id: number
+          notify_enabled: boolean
+          target_titles: string[]
+          updated_at: string
+        }
+        Insert: {
+          apify_actor_id?: string | null
+          apify_token?: string | null
+          base_resume?: string | null
+          gemini_key?: string | null
+          id?: number
+          notify_enabled?: boolean
+          target_titles?: string[]
+          updated_at?: string
+        }
+        Update: {
+          apify_actor_id?: string | null
+          apify_token?: string | null
+          base_resume?: string | null
+          gemini_key?: string | null
+          id?: number
+          notify_enabled?: boolean
+          target_titles?: string[]
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      tailored_resumes: {
+        Row: {
+          accepted_suggestions: Json | null
+          created_at: string
+          id: string
+          job_id: string
+          tailored_text: string
+        }
+        Insert: {
+          accepted_suggestions?: Json | null
+          created_at?: string
+          id?: string
+          job_id: string
+          tailored_text: string
+        }
+        Update: {
+          accepted_suggestions?: Json | null
+          created_at?: string
+          id?: string
+          job_id?: string
+          tailored_text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tailored_resumes_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
