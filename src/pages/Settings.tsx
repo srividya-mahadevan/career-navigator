@@ -27,6 +27,29 @@ export default function Settings() {
   const [data, setData] = useState<SettingsRow>(empty);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  const testApify = async () => {
+    if (!data.apify_token) {
+      toast.error("Add your Apify token first");
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await fetch(
+        `https://api.apify.com/v2/users/me?token=${encodeURIComponent(data.apify_token)}`,
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json();
+      const username = body?.data?.username ?? "ok";
+      toast.success(`Apify connected as ${username}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Connection failed";
+      toast.error(`Apify connection failed: ${msg}`);
+    } finally {
+      setTesting(false);
+    }
+  };
 
   useEffect(() => {
     (async () => {
