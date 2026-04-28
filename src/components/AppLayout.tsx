@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Briefcase, Settings as SettingsIcon, Wand2, Menu, FileText, Lock, ChevronLeft, ChevronRight } from "lucide-react";
+import { Briefcase, Settings as SettingsIcon, Wand2, Menu, Lock, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
