@@ -1,34 +1,71 @@
 ## Goal
 
-Add a "Clear Feed" button to the Job Feed page that deletes all rows from the `jobs` table, with a confirmation step to prevent accidental wipes.
+Replace the hardcoded Remote-NA / Local-GTA scopes with user-configurable Locations, Work Types, and Exact Titles, then enforce a strict client-side title filter in the edge function so only jobs whose titles literally contain one of the user's exact strings get inserted. (The "Clear Feed" button already exists from the prior turn — verifying and keeping it.)
 
-## Changes
+## 1. Database migration
 
-### `src/pages/JobFeed.tsx`
+Add three new columns to `public.settings` to back the new UI:
 
-1. **Add a "Clear Feed" button** in the header next to the existing "Scan for Jobs" button.
-   - Style: `variant="outline"` with a `Trash2` icon (lucide-react), so it's visually secondary to the primary scan action.
-   - Disabled while clearing or when there are no jobs.
+- `locations text[]` default `ARRAY['United States','Canada','Greater Toronto Area']`
+- `work_types text[]` default `ARRAY['remote','hybrid','onsite']` (lowercase tokens)
+- `exact_titles text[]` default `ARRAY['Product Marketing','Customer Success']`
 
-2. **Wrap it in an AlertDialog** (shadcn) for confirmation:
-   - Title: "Clear all jobs?"
-   - Description: "This permanently deletes all N jobs from your feed. This cannot be undone."
-   - Cancel + destructive Confirm buttons.
+Keep `target_titles` for now (no breaking change); the edge function will prefer `exact_titles` and fall back to `target_titles`.
 
-3. **Handler logic**:
-   - Call `supabase.from("jobs").delete().neq("id", "00000000-0000-0000-0000-000000000000")` (Supabase requires a filter on delete; this matches all rows).
-   - On success: toast "Feed cleared", then `load()` to refresh local state.
-   - On error: toast the error message.
-   - Use a `clearing` state to disable the button and show a spinner.
+Also drop the `scope` NOT-NULL default issue: change `public.jobs.scope` to nullable text (since location/scope is now free-form). Existing rows keep their values. The Job Feed scope toggle will be hidden in step 4.
 
-### No backend / schema changes
+## 2. Settings UI (`src/pages/Settings.tsx` + `src/lib/types.ts`)
 
-- The existing public RLS policy on `jobs` already permits delete.
-- No edge function needed — this is a direct client query.
+- Add to the `Settings` type: `locations: string[]`, `work_types: ("remote"|"hybrid"|"onsite")[]`, `exact_titles: string[]`.
+- New "Search Filters" card containing:
+  - **Locations** — `TagInput` with placeholder "Add a location and press Enter…" plus quick-add buttons for `United States`, `Canada`, `Greater Toronto Area`.
+  - **Work Type** — three shadcn `Checkbox`es (Remote / Hybrid / On-site) bound to `work_types`.
+  - **Exact Job Titles** — `TagInput` (each chip is one exact phrase). Help text: "A scraped job is kept only if its title contains one of these phrases (case-insensitive)."
+- Keep the Master Resume + Notifications + AI/Apify credentials cards.
+- Rename or remove the old "Target Job Titles" card (consolidate into Exact Titles to avoid duplication).
+- Save handler upserts the new columns alongside the existing ones.
 
-## Verification
+## 3. Edge function (`supabase/functions/scan-jobs/index.ts`)
 
-1. Open Job Feed, confirm button appears next to "Scan for Jobs".
-2. Click it → confirmation dialog appears with the current job count.
-3. Confirm → feed empties, "0 new" badge disappears, empty state renders.
-4. Cancel path leaves data intact.
+**Step 1 — Read new settings.** Select `apify_token, apify_actor_id, exact_titles, target_titles, locations, work_types`. Use `exact_titles` if non-empty, else fall back to `target_titles`. Throw a clear error if any of titles / locations / work_types is empty.
+
+**Step 2 — Build LinkedIn search URLs.** For each combination of `title × location`:
+- `keywords` = `"<title>"` (quoted exact phrase, URL-encoded)
+- `location` = the user's location string
+- `f_TPR=r86400` (24h)
+- `sortBy=DD`
+- `f_WT` = comma-joined LinkedIn codes derived from `work_types`: `remote→2`, `hybrid→3`, `onsite→1`. If all three are selected, omit `f_WT` (any work type).
+
+Pass the URL to Apify as `{ urls: [url], count: 40, proxy: { useApifyProxy: true } }`.
+
+**Step 3 — STRICT post-filter (the double lock).** After all branches return:
+```ts
+const needles = exact_titles.map(t => t.toLowerCase().trim()).filter(Boolean);
+const strict = allRows.filter(r =>
+  needles.some(n => r.title.toLowerCase().includes(n))
+);
+```
+Log how many were dropped (`allRows.length - strict.length`) so the diagnostic appears in function logs.
+
+**Step 4 — Insert only `strict`.** Dedupe by URL, look up existing URLs, insert truly-new strict rows. Update `scan_runs.new_count` / `total_count` based on the strict counts.
+
+**Scope mapping.** Since the user now controls locations directly, set `scope` on each row from a simple rule: if the location string contains "Toronto" or "GTA" or "Ontario" → `local_gta`; otherwise → `remote_na`. (This keeps the existing Job Feed scope toggle working without UI churn.)
+
+## 4. Job Feed (`src/pages/JobFeed.tsx`)
+
+- "Clear Feed" button already exists — leave it as-is.
+- No other UI changes required; the scope toggle keeps working via the mapping above.
+
+## 5. Verification
+
+1. Apply migration; reload Settings, see the three new fields with sensible defaults.
+2. Save with `exact_titles = ["Product Marketing", "Customer Success"]`, `locations = ["United States", "Canada", "Greater Toronto Area"]`, `work_types = ["remote","hybrid","onsite"]`.
+3. Click "Clear Feed" → confirm jobs table empties.
+4. Click "Scan for Jobs" → check edge function logs for: built URLs, raw item count per branch, "strict filter dropped X of Y" line.
+5. Query `public.jobs` → every row's `title` (lowercased) contains one of the exact phrases.
+
+## Technical notes
+
+- Strict filter is purely substring + case-insensitive, exactly as requested. No regex word boundaries (so "Senior Product Marketing Manager" matches "Product Marketing", as expected).
+- LinkedIn URL params: `f_WT` accepts comma-separated values (e.g. `2,3` for Remote+Hybrid).
+- Edge function continues to use the service role key; RLS unaffected.
