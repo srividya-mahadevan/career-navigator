@@ -101,6 +101,24 @@ export default function JobFeed() {
     navigate(`/tailor/${job.id}`);
   };
 
+  const clearFeed = async () => {
+    setClearing(true);
+    try {
+      const { error } = await supabase
+        .from("jobs")
+        .delete()
+        .neq("id", "00000000-0000-0000-0000-000000000000");
+      if (error) throw error;
+      toast.success("Feed cleared");
+      await load();
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed to clear feed";
+      toast.error(msg);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   return (
     <div className="flex-1 overflow-auto">
       <header className="border-b border-border bg-background sticky top-0 z-10">
