@@ -104,8 +104,12 @@ Deno.serve(async (req) => {
           country: "US",
           workType: "2", // LinkedIn: 2 = Remote
           remoteFilter: "remote",
-          rows: 50,
-          count: 50,
+          publishedAt: "r86400",
+          f_TPR: "r86400",
+          datePosted: "past-24-hours",
+          rows: 40,
+          count: 40,
+          maxItems: 40,
         });
         for (const item of remoteItems) {
           const row = toRow(item, "remote_na");
@@ -122,10 +126,13 @@ Deno.serve(async (req) => {
           locationName: "Greater Toronto Area, Canada",
           location: "Greater Toronto Area",
           country: "CA",
-          workType: "1,3", // 1 = On-site, 3 = Hybrid
-          remoteFilter: "on-site,hybrid",
-          rows: 50,
-          count: 50,
+          // No workType / remoteFilter — include Remote, Hybrid, and On-site
+          publishedAt: "r86400",
+          f_TPR: "r86400",
+          datePosted: "past-24-hours",
+          rows: 40,
+          count: 40,
+          maxItems: 40,
         });
         for (const item of gtaItems) {
           const row = toRow(item, "local_gta");
