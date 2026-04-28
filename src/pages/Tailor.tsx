@@ -191,12 +191,15 @@ export default function Tailor() {
               {job.company} {job.location ? `• ${job.location}` : ""}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <Button variant="outline" onClick={save} disabled={!resume}>
               <Save className="h-4 w-4 mr-2" /> Save
             </Button>
             <Button variant="outline" onClick={() => window.print()} disabled={!resume}>
-              <Printer className="h-4 w-4 mr-2" /> Save as PDF
+              <Printer className="h-4 w-4 mr-2" /> PDF
+            </Button>
+            <Button variant="outline" onClick={exportDocx} disabled={!resume}>
+              <FileDown className="h-4 w-4 mr-2" /> DOCX
             </Button>
             <Button onClick={generate} disabled={generating}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
