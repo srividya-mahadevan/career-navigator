@@ -136,14 +136,49 @@ export default function JobFeed() {
                 : "No scans yet — run one to populate the feed."}
             </p>
           </div>
-          <Button onClick={scan} disabled={scanning} size="lg">
-            {scanning ? (
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-            ) : (
-              <RefreshCw className="h-4 w-4 mr-2" />
-            )}
-            Scan for Jobs
-          </Button>
+          <div className="flex items-center gap-2">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  disabled={clearing || jobs.length === 0}
+                >
+                  {clearing ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <Trash2 className="h-4 w-4 mr-2" />
+                  )}
+                  Clear Feed
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear all jobs?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This permanently deletes all {jobs.length} job{jobs.length === 1 ? "" : "s"} from your feed. This cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={clearFeed}
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    Delete all
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <Button onClick={scan} disabled={scanning} size="lg">
+              {scanning ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : (
+                <RefreshCw className="h-4 w-4 mr-2" />
+              )}
+              Scan for Jobs
+            </Button>
+          </div>
         </div>
         <div className="px-8 pb-4 flex items-center gap-4 flex-wrap">
           <Tabs value={status} onValueChange={(v) => setStatus(v as JobStatus | "all")}>
