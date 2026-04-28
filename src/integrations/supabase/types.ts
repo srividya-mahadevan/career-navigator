@@ -140,6 +140,7 @@ export type Database = {
           created_at: string
           id: string
           job_id: string
+          tailored_json: Json | null
           tailored_text: string
         }
         Insert: {
@@ -147,6 +148,7 @@ export type Database = {
           created_at?: string
           id?: string
           job_id: string
+          tailored_json?: Json | null
           tailored_text: string
         }
         Update: {
@@ -154,6 +156,7 @@ export type Database = {
           created_at?: string
           id?: string
           job_id?: string
+          tailored_json?: Json | null
           tailored_text?: string
         }
         Relationships: [
