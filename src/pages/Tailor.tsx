@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText, FileDown } from "lucide-react";
+import {
+  Loader2, Wand2, ExternalLink, Check, X, Save, FileText, FileDown,
+  RefreshCw, Sparkles, Building2, MapPin, Globe, Clock, ChevronDown, History, AlertCircle, CheckCircle2,
+} from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion, TailoredResume } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -21,12 +23,20 @@ interface PrevTailored {
   tailored_json: TailoredResume | null;
 }
 
-// US Letter at 96 DPI minus 0.35in margins top+bottom
-const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96; // ~998
-const LINE_HEIGHT_PX = 18; // approx for 11.5pt at 1.15
+const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
+const LINE_HEIGHT_PX = 18;
+
+const formatWorkType = (wt?: string | null) => {
+  if (!wt) return null;
+  const lc = wt.toLowerCase();
+  if (lc.includes("remote")) return "Remote";
+  if (lc.includes("hybrid")) return "Hybrid";
+  if (lc.includes("onsite") || lc.includes("on-site") || lc.includes("on site")) return "On-site";
+  return wt;
+};
 
 export default function Tailor() {
-  const { jobId } = useParams<{ jobId: string }>();
+  const params = useParams<{ jobId: string }>();
   const navigate = useNavigate();
   const [job, setJob] = useState<Job | null>(null);
   const [baseResume, setBaseResume] = useState("");
@@ -38,9 +48,11 @@ export default function Tailor() {
   const [edited, setEdited] = useState<Record<string, string>>({});
   const [previous, setPrevious] = useState<PrevTailored[]>([]);
   const [contentHeight, setContentHeight] = useState(0);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const docRef = useRef<HTMLDivElement>(null);
 
-  const loadPrevious = async (id: string) => {
+  const loadPrevious = useCallback(async (id: string) => {
     const { data } = await supabase
       .from("tailored_resumes")
       .select("id, created_at, tailored_text, tailored_json")
@@ -48,32 +60,52 @@ export default function Tailor() {
       .order("created_at", { ascending: false })
       .limit(10);
     setPrevious((data ?? []) as unknown as PrevTailored[]);
-  };
+  }, []);
 
   useEffect(() => {
-    if (!jobId) return;
+    let cancelled = false;
     (async () => {
-      const [{ data: j }, { data: s }] = await Promise.all([
-        supabase.from("jobs").select("*").eq("id", jobId).maybeSingle(),
-        supabase.from("settings").select("base_resume").eq("id", 1).maybeSingle(),
-      ]);
-      if (j) setJob(j as Job);
-      if (s) setBaseResume(s.base_resume ?? "");
-      await loadPrevious(jobId);
+      setLoading(true);
+      // Resolve which job to show: use :jobId if present, else latest scraped.
+      let j: Job | null = null;
+      if (params.jobId) {
+        const { data } = await supabase.from("jobs").select("*").eq("id", params.jobId).maybeSingle();
+        j = (data as Job | null) ?? null;
+      } else {
+        const { data } = await supabase
+          .from("jobs")
+          .select("*")
+          .order("first_seen_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        j = (data as Job | null) ?? null;
+      }
+      const { data: s } = await supabase.from("settings").select("base_resume").eq("id", 1).maybeSingle();
+      if (cancelled) return;
+      setJob(j);
+      setBaseResume(s?.base_resume ?? "");
+      // Reset per-job state
+      setSuggestions([]);
+      setResume(null);
+      setDecisions({});
+      setEdited({});
+      setDescExpanded(false);
+      if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
-  }, [jobId]);
+    return () => { cancelled = true; };
+  }, [params.jobId, loadPrevious]);
 
   const generate = async () => {
-    if (!jobId) return;
+    if (!job) return;
     if (!baseResume.trim()) {
-      toast.error("Add your master resume in the Tailor tab first");
+      toast.error("Add your master resume in Settings → Master Resume first");
       return;
     }
     setGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
-        body: { job_id: jobId },
+        body: { job_id: job.id },
       });
       if (error) throw error;
       const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
@@ -119,7 +151,6 @@ export default function Tailor() {
     return out;
   }, [baseResume, suggestions, decisions, edited]);
 
-  // Measure rendered resume height for the page-fit badge
   useLayoutEffect(() => {
     if (!docRef.current) return;
     const update = () => setContentHeight(docRef.current?.scrollHeight ?? 0);
@@ -134,12 +165,12 @@ export default function Tailor() {
   const fitsPage = contentHeight > 0 && overflowPx <= 0;
 
   const save = async () => {
-    if (!jobId) return;
+    if (!job) return;
     const accepted = suggestions
       .filter((s) => decisions[s.id] === "accepted")
       .map((s) => ({ ...s, new_text: edited[s.id] ?? s.new_text }));
     const { error } = await supabase.from("tailored_resumes").insert([{
-      job_id: jobId,
+      job_id: job.id,
       tailored_text: finalText,
       tailored_json: resume as unknown as never,
       accepted_suggestions: accepted as unknown as never,
@@ -147,7 +178,7 @@ export default function Tailor() {
     if (error) toast.error(error.message);
     else {
       toast.success("Tailored resume saved");
-      await loadPrevious(jobId);
+      await loadPrevious(job.id);
     }
   };
 
@@ -162,187 +193,275 @@ export default function Tailor() {
   if (!job) {
     return (
       <div className="flex-1 p-8">
-        <Button variant="ghost" onClick={() => navigate("/")}>
-          <ArrowLeft className="h-4 w-4 mr-2" /> Back to feed
-        </Button>
-        <Card className="mt-6 p-8 text-center">
-          <p>Select a job from the feed to begin tailoring.</p>
+        <Card className="p-10 text-center max-w-xl mx-auto">
+          <Wand2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+          <h3 className="font-semibold mb-1">No jobs yet</h3>
+          <p className="text-sm text-muted-foreground mb-4">
+            Run a scan in the Job Feed to pull roles, then come back here to tailor your resume.
+          </p>
+          <Button onClick={() => navigate("/")}>Go to Job Feed</Button>
         </Card>
       </div>
     );
   }
 
   const pendingCount = suggestions.filter((s) => (decisions[s.id] ?? "pending") === "pending").length;
+  const workTypeLabel = formatWorkType(job.work_type);
+  const isRemoteNA = job.scope === "remote_na";
+  const description = job.description ?? "";
+  const showReadMore = description.length > 360;
 
   return (
-    <div className="flex-1 overflow-auto">
+    <div className="flex-1 overflow-auto bg-background">
+      {/* Header */}
       <header className="border-b border-border bg-background sticky top-0 z-10">
-        <div className="px-8 py-4 flex items-center justify-between gap-4 flex-wrap">
+        <div className="px-8 py-4 flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <button onClick={() => navigate("/")} className="hover:text-foreground">Job Feed</button>
-              <span>/</span>
+            <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <button onClick={() => navigate("/")} className="hover:text-foreground transition-colors">
+                Job Feed
+              </button>
+              <span>›</span>
               <span className="text-foreground font-medium truncate">{job.title}</span>
-              {job.company && <><span>—</span><span className="truncate">{job.company}</span></>}
-            </div>
-            <h1 className="text-xl font-bold truncate mt-1">{job.title}</h1>
-            <div className="text-sm text-muted-foreground truncate flex items-center gap-2 flex-wrap">
-              <span>{job.company}{job.location ? ` • ${job.location}` : ""}</span>
+              {job.company && (
+                <>
+                  <span>—</span>
+                  <span className="truncate">{job.company}</span>
+                </>
+              )}
+            </nav>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground mt-1.5">{job.title}</h1>
+            <div className="flex items-center gap-3 mt-1 flex-wrap text-sm">
+              <span className="text-muted-foreground">{job.company}</span>
               {pendingCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 text-warning px-2 py-0.5 text-[11px] font-medium">
-                  <Loader2 className="h-3 w-3" /> {pendingCount} suggestion{pendingCount === 1 ? "" : "s"} pending
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 text-xs font-medium">
+                  <Clock className="h-3 w-3" />
+                  {pendingCount} suggestion{pendingCount === 1 ? "" : "s"} pending
                 </span>
               )}
             </div>
           </div>
-          <div className="flex gap-2 flex-wrap">
-            <Button variant="outline" onClick={save} disabled={!resume}>
-              <Save className="h-4 w-4 mr-2" /> Save
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="outline" size="sm" onClick={save} disabled={!resume} className="gap-1.5">
+              <Save className="h-4 w-4" /> Save
             </Button>
-            <Button variant="outline" onClick={() => window.print()} disabled={!resume}>
-              <Printer className="h-4 w-4 mr-2" /> PDF
+            <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!resume} className="gap-1.5">
+              <FileText className="h-4 w-4" /> PDF
             </Button>
-            <Button variant="outline" onClick={exportDocx} disabled={!resume}>
-              <FileDown className="h-4 w-4 mr-2" /> DOCX
+            <Button variant="outline" size="sm" onClick={exportDocx} disabled={!resume} className="gap-1.5">
+              <FileDown className="h-4 w-4" /> DOCX
             </Button>
-            <Button onClick={generate} disabled={generating} className="rounded-full">
-              {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
-              {resume ? "Regenerate" : "Generate Tailored Resume"}
+            <Button size="sm" onClick={generate} disabled={generating} className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
+              {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {resume ? "Regenerate" : "Generate"}
             </Button>
           </div>
         </div>
       </header>
 
-      <div className="p-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: job details */}
-        <div className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center justify-between">
-                Job Description
-                <a
-                  href={job.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sm font-normal text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  View on LinkedIn <ExternalLink className="h-3 w-3" />
-                </a>
-              </CardTitle>
-              <div className="flex gap-2 flex-wrap pt-2">
-                <Badge variant="outline">{job.scope === "remote_na" ? "Remote NA" : "Local GTA"}</Badge>
-                {job.work_type && <Badge variant="secondary">{job.work_type}</Badge>}
+      <div className="p-8 space-y-6">
+        {/* Two-column workspace */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Job Description */}
+          <Card className="rounded-xl">
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">Job Description</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">Source: LinkedIn</p>
+                </div>
+                <Button asChild variant="outline" size="sm" className="gap-1.5 h-8">
+                  <a href={job.url} target="_blank" rel="noreferrer">
+                    <ExternalLink className="h-3.5 w-3.5" /> Open
+                  </a>
+                </Button>
               </div>
+              <div className="flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-muted-foreground mt-3">
+                {job.company && (
+                  <span className="inline-flex items-center gap-1">
+                    <Building2 className="h-3.5 w-3.5" /> {job.company}
+                  </span>
+                )}
+                {job.location && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5" /> {job.location}
+                  </span>
+                )}
+                {workTypeLabel && (
+                  <span className="inline-flex items-center rounded-full bg-pink-50 text-pink-700 border border-pink-200 px-2 py-0.5 text-[11px] font-medium">
+                    {workTypeLabel}
+                  </span>
+                )}
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border",
+                    isRemoteNA
+                      ? "bg-blue-50 text-blue-700 border-blue-200"
+                      : "bg-amber-50 text-amber-700 border-amber-200",
+                  )}
+                >
+                  <Globe className="h-3 w-3" />
+                  {isRemoteNA ? "Remote NA" : "Local GTA"}
+                </span>
+              </div>
+              {job.status === "new" && (
+                <div className="mt-2">
+                  <span className="inline-flex items-center rounded-full bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 text-[11px] font-medium">
+                    New
+                  </span>
+                </div>
+              )}
             </CardHeader>
             <CardContent>
-              <div className="text-sm whitespace-pre-wrap text-muted-foreground max-h-[600px] overflow-auto">
-                {job.description || "No description available."}
+              <div
+                className={cn(
+                  "text-sm whitespace-pre-wrap text-muted-foreground leading-relaxed",
+                  !descExpanded && showReadMore && "line-clamp-6",
+                )}
+              >
+                {description || "No description available."}
               </div>
+              {showReadMore && (
+                <button
+                  type="button"
+                  onClick={() => setDescExpanded((v) => !v)}
+                  className="mt-2 text-sm text-blue-600 hover:text-blue-700 font-medium inline-flex items-center gap-1"
+                >
+                  <ChevronDown className={cn("h-4 w-4 transition-transform", descExpanded && "rotate-180")} />
+                  {descExpanded ? "Show less" : "Read more"}
+                </button>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* AI Suggestions */}
+          <Card className="rounded-xl">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-base font-semibold text-foreground inline-flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-blue-600" />
+                  AI Suggestions
+                </h2>
+                {suggestions.length > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 text-xs font-medium">
+                    {pendingCount} pending
+                  </span>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {suggestions.length === 0 ? (
+                <div className="text-center py-8">
+                  <Wand2 className="h-9 w-9 text-muted-foreground mx-auto mb-3" />
+                  <h3 className="font-semibold mb-1">Ready to tailor</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    {baseResume.trim()
+                      ? "Generate AI suggestions to align your resume with this role."
+                      : "Add your master resume in Settings first."}
+                  </p>
+                  {baseResume.trim() ? (
+                    <Button onClick={generate} disabled={generating} className="bg-blue-600 hover:bg-blue-700 text-white">
+                      {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
+                      Generate Tailored Resume
+                    </Button>
+                  ) : (
+                    <Button asChild variant="outline">
+                      <Link to="/settings"><FileText className="h-4 w-4 mr-2" /> Edit master resume</Link>
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                suggestions.map((s) => {
+                  const state = decisions[s.id] ?? "pending";
+                  return (
+                    <div
+                      key={s.id}
+                      className={cn(
+                        "rounded-lg border bg-card p-3 transition-colors",
+                        state === "rejected" && "opacity-60",
+                      )}
+                    >
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
+                          {s.section}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
+                            className={cn(
+                              "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
+                              state === "accepted"
+                                ? "bg-green-600 border-green-600 text-white"
+                                : "border-green-200 text-green-600 hover:bg-green-50",
+                            )}
+                            aria-label="Accept suggestion"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
+                            className={cn(
+                              "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
+                              state === "rejected"
+                                ? "bg-red-600 border-red-600 text-white"
+                                : "border-red-200 text-red-600 hover:bg-red-50",
+                            )}
+                            aria-label="Reject suggestion"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="rounded-md bg-red-50 text-red-900/80 px-3 py-2 text-sm line-through whitespace-pre-wrap mb-2">
+                        {s.original_text}
+                      </div>
+                      <div
+                        contentEditable
+                        suppressContentEditableWarning
+                        onBlur={(e) => {
+                          const next = e.currentTarget.innerText.trim();
+                          setEdited((m) => ({ ...m, [s.id]: next }));
+                        }}
+                        className="rounded-md bg-green-50 text-green-900 px-3 py-2 text-sm whitespace-pre-wrap outline-none focus:ring-2 focus:ring-green-300"
+                      >
+                        {edited[s.id] ?? s.new_text}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </CardContent>
           </Card>
         </div>
 
-        {/* Right: suggestions */}
-        <div className="space-y-4">
-          {suggestions.length === 0 ? (
-            <Card className="p-8 text-center">
-              <Wand2 className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-              <h3 className="font-semibold mb-1">Ready to tailor</h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                {baseResume.trim()
-                  ? "Generate AI suggestions to align your resume with this role."
-                  : "Add your master resume in the Tailor tab first."}
-              </p>
-              {baseResume.trim() ? (
-                <Button onClick={generate} disabled={generating}>
-                  {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
-                  Generate Tailored Resume
-                </Button>
-              ) : (
-                <Button asChild variant="outline">
-                  <Link to="/tailor"><FileText className="h-4 w-4 mr-2" /> Edit master resume</Link>
-                </Button>
-              )}
-            </Card>
-          ) : (
-            suggestions.map((s) => {
-              const state = decisions[s.id] ?? "pending";
-              return (
-                <Card
-                  key={s.id}
-                  className={cn(
-                    "border-l-4",
-                    state === "accepted" && "border-l-success",
-                    state === "rejected" && "border-l-destructive opacity-60",
-                    state === "pending" && "border-l-muted"
-                  )}
-                >
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <Badge variant="secondary" className="text-xs">{s.section}</Badge>
-                      <div className="flex gap-1">
-                        <Button
-                          size="sm"
-                          variant={state === "accepted" ? "default" : "outline"}
-                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={state === "rejected" ? "destructive" : "outline"}
-                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div>
-                      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Original</div>
-                      <div className="text-sm bg-destructive/10 text-foreground p-2 rounded line-through whitespace-pre-wrap">
-                        {s.original_text}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">Suggested</div>
-                      <Textarea
-                        value={edited[s.id] ?? s.new_text}
-                        onChange={(e) => setEdited((m) => ({ ...m, [s.id]: e.target.value }))}
-                        rows={4}
-                        className="bg-success/10 text-sm border-success/40 focus-visible:ring-success"
-                      />
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Final preview (printable target) */}
-      {resume && (
-        <div className="px-8 pb-6">
-          <Card>
+        {/* Resume Preview */}
+        {resume && (
+          <Card className="rounded-xl">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
-                <span className="flex items-center gap-2">
-                  Final Preview
-                  <span className="text-xs font-normal text-muted-foreground">— click any text to edit</span>
-                </span>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">Resume Preview</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Click any text to edit inline · Changes auto-sanitize name and location
+                  </p>
+                </div>
                 <span className="page-fit-badge">
                   {fitsPage ? (
-                    <Badge className="bg-success text-success-foreground">Fits 1 page ✓</Badge>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
+                    </span>
                   ) : contentHeight === 0 ? null : (
-                    <Badge variant="destructive">Overflows by ~{overflowLines} line{overflowLines === 1 ? "" : "s"}</Badge>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
+                      <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
+                    </span>
                   )}
                 </span>
-              </CardTitle>
+              </div>
             </CardHeader>
             <CardContent>
-              <div className="flex justify-center bg-slate-100 p-8 rounded-md overflow-auto">
+              <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
                 <div
                   className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
                   style={{
@@ -352,7 +471,6 @@ export default function Tailor() {
                   }}
                 >
                   <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
-                  {/* Page break overlay */}
                   <div
                     className="page-break-indicator pointer-events-none absolute left-0 right-0"
                     style={{
@@ -370,31 +488,41 @@ export default function Tailor() {
               </div>
             </CardContent>
           </Card>
-        </div>
-      )}
+        )}
 
-      {previous.length > 0 && (
-        <div className="px-8 pb-12">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Saved versions for this job</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {previous.map((p) => (
-                <details key={p.id} className="border border-border rounded-md">
-                  <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
-                    <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
-                    <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
-                  </summary>
-                  <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
-                    {p.tailored_text}
-                  </pre>
-                </details>
-              ))}
-            </CardContent>
+        {/* Saved versions */}
+        {previous.length > 0 && (
+          <Card className="rounded-xl">
+            <button
+              type="button"
+              onClick={() => setVersionsOpen((v) => !v)}
+              className="w-full flex items-center justify-between gap-3 px-6 py-4 hover:bg-accent/30 rounded-xl transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <History className="h-4 w-4 text-muted-foreground" />
+                <span className="text-sm font-medium text-foreground">Saved versions for this job</span>
+                <Badge variant="secondary" className="h-5">{previous.length}</Badge>
+              </div>
+              <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", versionsOpen && "rotate-180")} />
+            </button>
+            {versionsOpen && (
+              <CardContent className="pt-0 space-y-2">
+                {previous.map((p) => (
+                  <details key={p.id} className="border border-border rounded-md">
+                    <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
+                      <span>Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                      <span className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString()}</span>
+                    </summary>
+                    <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
+                      {p.tailored_text}
+                    </pre>
+                  </details>
+                ))}
+              </CardContent>
+            )}
           </Card>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
