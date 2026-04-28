@@ -7,6 +7,7 @@ const corsHeaders = {
 
 interface ApifyJob {
   title?: string;
+  position?: string;
   companyName?: string;
   company?: string;
   location?: string;
