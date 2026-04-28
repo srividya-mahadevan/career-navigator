@@ -322,9 +322,12 @@ export default function Tailor() {
       {resume && (
         <div className="px-8 pb-6">
           <Card>
-            <CardHeader>
+            <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
-                <span>Final Preview</span>
+                <span className="flex items-center gap-2">
+                  Final Preview
+                  <span className="text-xs font-normal text-muted-foreground">— click any text to edit</span>
+                </span>
                 <span className="page-fit-badge">
                   {fitsPage ? (
                     <Badge className="bg-success text-success-foreground">Fits 1 page ✓</Badge>
@@ -335,16 +338,16 @@ export default function Tailor() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex justify-center bg-muted/30 p-6 rounded-md overflow-auto">
+              <div className="flex justify-center bg-slate-100 p-8 rounded-md overflow-auto">
                 <div
-                  className="relative bg-white shadow-md"
+                  className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
                   style={{
                     width: `${8.5 * 96}px`,
                     minHeight: `${PAGE_HEIGHT_PX}px`,
                     padding: `${0.35 * 96}px`,
                   }}
                 >
-                  <ResumeDocument ref={docRef} resume={resume} />
+                  <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
                   {/* Page break overlay */}
                   <div
                     className="page-break-indicator pointer-events-none absolute left-0 right-0"
