@@ -5,9 +5,19 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, ExternalLink, Briefcase, Trash2 } from "lucide-react";
+import { Loader2, RefreshCw, ExternalLink, Briefcase, Trash2, MoreVertical } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,12 +27,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { formatDistanceToNow } from "date-fns";
-import type { Job, JobScope, JobStatus } from "@/lib/types";
+import { formatDistanceToNow, differenceInDays, format } from "date-fns";
+import type { Job, JobStatus, Settings as SettingsRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import SearchFiltersCard from "@/components/SearchFiltersCard";
 
 export default function JobFeed() {
   const navigate = useNavigate();
@@ -30,35 +38,37 @@ export default function JobFeed() {
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [scope, setScope] = useState<JobScope | "all">("all");
+  const [confirmClear, setConfirmClear] = useState(false);
   const [status, setStatus] = useState<JobStatus | "all">("all");
   const [lastScan, setLastScan] = useState<{ at: string; new_count: number } | null>(null);
+  const [filtersReady, setFiltersReady] = useState(true);
 
   const load = async () => {
-    const { data, error } = await supabase
-      .from("jobs")
-      .select("*")
-      .order("first_seen_at", { ascending: false })
-      .limit(500);
+    const [{ data: jobsData, error }, { data: run }, { data: s }] = await Promise.all([
+      supabase.from("jobs").select("*").order("first_seen_at", { ascending: false }).limit(500),
+      supabase.from("scan_runs").select("started_at, new_count").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+      supabase.from("settings").select("exact_titles, locations, work_types").eq("id", 1).maybeSingle(),
+    ]);
     if (error) toast.error(error.message);
-    else setJobs((data ?? []) as Job[]);
-
-    const { data: run } = await supabase
-      .from("scan_runs")
-      .select("started_at, new_count")
-      .order("started_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    else setJobs((jobsData ?? []) as Job[]);
     if (run) setLastScan({ at: run.started_at, new_count: run.new_count });
+    if (s) {
+      const r = s as Pick<SettingsRow, "exact_titles" | "locations" | "work_types">;
+      setFiltersReady(
+        (r.exact_titles?.length ?? 0) > 0 &&
+        (r.locations?.length ?? 0) > 0 &&
+        (r.work_types?.length ?? 0) > 0
+      );
+    }
     setLoading(false);
   };
 
   useEffect(() => {
     load();
-    // realtime updates
     const channel = supabase
       .channel("jobs-feed")
       .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "settings" }, () => load())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
@@ -69,12 +79,8 @@ export default function JobFeed() {
   const newCount = useMemo(() => jobs.filter((j) => j.status === "new").length, [jobs]);
 
   const filtered = useMemo(() => {
-    return jobs.filter((j) => {
-      if (scope !== "all" && j.scope !== scope) return false;
-      if (status !== "all" && j.status !== status) return false;
-      return true;
-    });
-  }, [jobs, scope, status]);
+    return jobs.filter((j) => (status === "all" ? true : j.status === status));
+  }, [jobs, status]);
 
   const scan = async () => {
     setScanning(true);
@@ -83,9 +89,20 @@ export default function JobFeed() {
         body: { trigger: "manual" },
       });
       if (error) throw error;
-      const summary = data as { remote_na: { new: number; total: number }; local_gta: { new: number; total: number } };
+      const summary = data as {
+        total_scraped?: number;
+        after_strict?: number;
+        remote_na?: { new: number };
+        local_gta?: { new: number };
+      };
       const totalNew = (summary?.remote_na?.new ?? 0) + (summary?.local_gta?.new ?? 0);
-      toast.success(`Scan complete — ${totalNew} new role${totalNew === 1 ? "" : "s"}`);
+      const detail =
+        typeof summary?.total_scraped === "number"
+          ? `${summary.total_scraped} scraped → ${summary.after_strict} matched titles`
+          : undefined;
+      toast.success(`Scan complete — ${totalNew} new role${totalNew === 1 ? "" : "s"}`, {
+        description: detail,
+      });
       await load();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Scan failed";
@@ -117,16 +134,28 @@ export default function JobFeed() {
       toast.error(msg);
     } finally {
       setClearing(false);
+      setConfirmClear(false);
     }
   };
+
+  const formatPosted = (iso: string) => {
+    const d = new Date(iso);
+    const days = differenceInDays(new Date(), d);
+    return days > 7 ? `Posted ${format(d, "MMM d")}` : `Posted ${formatDistanceToNow(d, { addSuffix: true })}`;
+  };
+
+  const scanDisabled = scanning || !filtersReady;
 
   return (
     <div className="flex-1 overflow-auto">
       <header className="border-b border-border bg-background sticky top-0 z-10">
         <div className="px-8 py-5 flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-semibold tracking-tight">Job Feed</h1>
+              <Badge variant="outline" className="text-xs">
+                {jobs.length} job{jobs.length === 1 ? "" : "s"}
+              </Badge>
               {newCount > 0 && (
                 <Badge className="bg-primary text-primary-foreground">{newCount} new</Badge>
               )}
@@ -138,50 +167,44 @@ export default function JobFeed() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  disabled={clearing || jobs.length === 0}
-                >
-                  {clearing ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  ) : (
-                    <Trash2 className="h-4 w-4 mr-2" />
-                  )}
-                  Clear Feed
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Clear all jobs?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This permanently deletes all {jobs.length} job{jobs.length === 1 ? "" : "s"} from your feed. This cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={clearFeed}
-                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  >
-                    Delete all
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-            <Button onClick={scan} disabled={scanning} size="lg">
-              {scanning ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              ) : (
-                <RefreshCw className="h-4 w-4 mr-2" />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span>
+                  <Button onClick={scan} disabled={scanDisabled} size="lg">
+                    {scanning ? (
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4 mr-2" />
+                    )}
+                    Scan for Jobs
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              {!filtersReady && (
+                <TooltipContent>
+                  Add at least one title, location, and work type in the sidebar.
+                </TooltipContent>
               )}
-              Scan for Jobs
-            </Button>
+            </Tooltip>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="More actions">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  disabled={jobs.length === 0}
+                  onSelect={() => setConfirmClear(true)}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" /> Clear feed
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
-        <div className="px-8 pb-4 flex items-center gap-4 flex-wrap">
+        <div className="px-8 pb-4">
           <Tabs value={status} onValueChange={(v) => setStatus(v as JobStatus | "all")}>
             <TabsList>
               <TabsTrigger value="all">All</TabsTrigger>
@@ -190,23 +213,32 @@ export default function JobFeed() {
               <TabsTrigger value="archived">Archived</TabsTrigger>
             </TabsList>
           </Tabs>
-          <ToggleGroup
-            type="single"
-            value={scope}
-            onValueChange={(v) => v && setScope(v as JobScope | "all")}
-            variant="outline"
-            size="sm"
-          >
-            <ToggleGroupItem value="all">All locations</ToggleGroupItem>
-            <ToggleGroupItem value="remote_na">Remote NA</ToggleGroupItem>
-            <ToggleGroupItem value="local_gta">Local GTA</ToggleGroupItem>
-          </ToggleGroup>
         </div>
       </header>
 
-      <div className="p-8 space-y-4">
-        <SearchFiltersCard defaultOpen={jobs.length === 0} />
+      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear all jobs?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes all {jobs.length} job{jobs.length === 1 ? "" : "s"} from your feed. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={clearFeed}
+              disabled={clearing}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {clearing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              Delete all
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
+      <div className="p-8 space-y-3">
         {loading ? (
           <div className="flex items-center justify-center py-20">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -216,7 +248,9 @@ export default function JobFeed() {
             <Briefcase className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
             <h3 className="font-semibold mb-1">No roles match these filters</h3>
             <p className="text-sm text-muted-foreground mb-4">
-              Adjust your search filters above and run a scan.
+              {filtersReady
+                ? "Adjust your filters in the sidebar and run a scan."
+                : "Add at least one title, location, and work type in the sidebar to start scanning."}
             </p>
           </Card>
         ) : (
@@ -244,7 +278,7 @@ export default function JobFeed() {
                   </div>
                   <div className="flex items-center gap-2 mt-3 flex-wrap">
                     <Badge variant="outline" className="text-xs">
-                      {job.scope === "remote_na" ? "Remote North America" : "Local GTA"}
+                      {job.scope === "remote_na" ? "Remote NA" : "Local GTA"}
                     </Badge>
                     {job.work_type && (
                       <Badge variant="secondary" className="text-xs">
@@ -252,9 +286,7 @@ export default function JobFeed() {
                       </Badge>
                     )}
                     {job.date_posted && (
-                      <span className="text-xs text-muted-foreground">
-                        Posted {formatDistanceToNow(new Date(job.date_posted), { addSuffix: true })}
-                      </span>
+                      <span className="text-xs text-muted-foreground">{formatPosted(job.date_posted)}</span>
                     )}
                   </div>
                 </div>
