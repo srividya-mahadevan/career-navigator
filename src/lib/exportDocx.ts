@@ -134,7 +134,8 @@ export async function exportResumeDocx(resume: TailoredResume, filename: string)
   const doc = new Document({
     creator: "PMM Career Agent",
     description: "",
-    title: `${h.name} — Resume`,
+    title: filename.replace(/\.docx$/i, ""),
+    lastModifiedBy: "PMM Career Agent",
     styles: {
       default: { document: { run: { font: FONT, size: BASE } } },
       paragraphStyles: [

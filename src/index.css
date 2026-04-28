@@ -286,7 +286,8 @@
   .resume-print .r-bullet-remove,
   .resume-print .r-add-bullet { display: none !important; }
   .page-break-indicator,
-  .page-fit-badge { display: none !important; }
+  .page-fit-badge,
+  .no-print { display: none !important; }
   @page {
     size: letter;
     margin: 1in;
