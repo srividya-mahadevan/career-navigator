@@ -7,6 +7,7 @@ const corsHeaders = {
 
 interface ApifyJob {
   title?: string;
+  position?: string;
   companyName?: string;
   company?: string;
   location?: string;
@@ -48,7 +49,7 @@ function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
     if (!isNaN(d.getTime())) dateIso = d.toISOString().slice(0, 10);
   }
   return {
-    title: norm(item.title) || "Untitled role",
+    title: norm(item.title || item.position) || "Untitled role",
     company: norm(item.companyName || item.company) || null,
     location: norm(item.location) || null,
     description: norm(item.description || item.descriptionText) || null,
@@ -99,6 +100,7 @@ Deno.serve(async (req) => {
       try {
         const remoteItems = await runApify(settings.apify_token, settings.apify_actor_id, {
           searchQuery: title,
+          keyword: title,
           locationName: "United States,Canada",
           location: "United States",
           country: "US",
@@ -110,6 +112,7 @@ Deno.serve(async (req) => {
           rows: 40,
           count: 40,
           maxItems: 40,
+          proxy: { useApifyProxy: true },
         });
         for (const item of remoteItems) {
           const row = toRow(item, "remote_na");
@@ -123,6 +126,7 @@ Deno.serve(async (req) => {
       try {
         const gtaItems = await runApify(settings.apify_token, settings.apify_actor_id, {
           searchQuery: title,
+          keyword: title,
           locationName: "Greater Toronto Area, Canada",
           location: "Greater Toronto Area",
           country: "CA",
@@ -133,6 +137,7 @@ Deno.serve(async (req) => {
           rows: 40,
           count: 40,
           maxItems: 40,
+          proxy: { useApifyProxy: true },
         });
         for (const item of gtaItems) {
           const row = toRow(item, "local_gta");

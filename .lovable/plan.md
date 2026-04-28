@@ -1,59 +1,49 @@
-# Broaden GTA filter + add 24h time filter and item limit
+## Problem
+Apify scans return 0 jobs. Edge function logs show `403 actor-is-not-rented` for `bebity~linkedin-jobs-scraper` — its free trial has expired. Switch the default to the free `valig~linkedin-jobs-scraper` actor, which accepts a payload shape compatible with what we already send.
 
-## Current state (`supabase/functions/scan-jobs/index.ts`)
-- **Filter 1 (Remote NA):** US + Canada, `workType: "2"` (Remote) — already correct.
-- **Filter 2 (Local GTA):** Currently `workType: "1,3"` (On-site + Hybrid) — **excludes Remote roles based in the GTA**.
-- Dedup: already done by URL via a `Map` keyed on `r.url`.
-- No 24-hour filter today; uses `rows/count: 50`.
+## Changes
 
-## Changes (single file: `supabase/functions/scan-jobs/index.ts`)
+### 1. Migration: update default + migrate existing row
+New file `supabase/migrations/<timestamp>_switch_apify_actor.sql`:
+```sql
+ALTER TABLE public.settings
+  ALTER COLUMN apify_actor_id SET DEFAULT 'valig~linkedin-jobs-scraper';
 
-### Filter 1 — Remote NA (lines ~100-109)
-Keep US+Canada Remote, add 24h + cap to 40 items.
-```ts
-{
-  searchQuery: title,
-  locationName: "United States,Canada",
-  location: "United States",
-  country: "US",
-  workType: "2",
-  remoteFilter: "remote",
-  publishedAt: "r86400",
-  f_TPR: "r86400",
-  datePosted: "past-24-hours",
-  rows: 40,
-  count: 40,
-  maxItems: 40,
-}
+UPDATE public.settings
+  SET apify_actor_id = 'valig~linkedin-jobs-scraper'
+  WHERE id = 1
+    AND (apify_actor_id IS NULL
+         OR apify_actor_id = ''
+         OR apify_actor_id = 'bebity~linkedin-jobs-scraper');
 ```
 
-### Filter 2 — Local GTA (lines ~120-129)
-Drop the work-type restriction so Remote, Hybrid, and On-site roles in the GTA are all included. Add 24h + 40-item cap.
-```ts
-{
-  searchQuery: title,
-  locationName: "Greater Toronto Area, Canada",
-  location: "Greater Toronto Area",
-  country: "CA",
-  // no workType / remoteFilter — include all
-  publishedAt: "r86400",
-  f_TPR: "r86400",
-  datePosted: "past-24-hours",
-  rows: 40,
-  count: 40,
-  maxItems: 40,
-}
-```
+### 2. `supabase/functions/scan-jobs/index.ts`
+Make the payload tolerant of valig's input schema (and keep working with bebity-style fields):
 
-### Dedup (no change required)
-The existing `byUrl` map already merges duplicates across both scans (a GTA-based remote role found by both filters will appear once). No edit needed.
+For both Remote NA and Local GTA payloads, add the following keys alongside the existing ones:
+- `keyword: title` (valig uses `keyword` instead of `searchQuery`)
+- `proxy: { useApifyProxy: true }` (required by valig)
 
-## Notes
-- Time-filter keys are sent under three names (`publishedAt`, `f_TPR`, `datePosted`) because Apify's various LinkedIn scraper actors use different parameter names; the actor ignores keys it doesn't recognize.
-- `maxItems: 40` is the canonical Apify cap; `rows`/`count` mirror it for actor-specific compatibility.
-- Per-title cost ceiling: 40 (Remote NA) + 40 (GTA) = 80 items × number of target titles.
+Keep the existing keys (`searchQuery`, `location`, `country`, `workType`/none, `publishedAt`, `f_TPR`, `datePosted`, `rows`, `count`, `maxItems: 40`) — extra keys are ignored by actors that don't recognize them.
+
+Broaden `toRow()` parser to handle valig's output field names:
+- title fallback: add `position` (valig sometimes uses this)
+- company fallback: already covers `companyName` / `company`
+- url fallback: already covers `link` / `url` / `jobUrl`
+- date fallback: already covers `postedAt` / `postedTime` / `publishedAt`
+
+No other logic changes — dedup, time filter, scope filtering, and cron all stay the same.
+
+### 3. No UI change
+`Settings.tsx` already lets the user override the actor ID; the new default just appears for fresh installs and the migration updates existing rows.
+
+## Verification
+1. Migration applies; `settings.apify_actor_id` reads `valig~linkedin-jobs-scraper`.
+2. Click **Scan for Jobs** on the Job Feed.
+3. Edge function logs no longer show `actor-is-not-rented`.
+4. Jobs appear in the feed with titles, URLs, and locations populated.
 
 ## Out of scope
-- No DB changes.
-- No UI changes.
-- `daily-scan` invokes `scan-jobs` and inherits these changes automatically.
+- No DB schema changes beyond the default + one-row update.
+- No changes to dedup, time-filter logic, or cron schedule.
+- No UI redesign.
