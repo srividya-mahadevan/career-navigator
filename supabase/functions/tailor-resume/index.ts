@@ -11,6 +11,10 @@ const SYSTEM_PROMPT = `You are an expert executive resume editor. You return TWO
 
 2) "resume": a fully tailored, structured one-page resume optimized for the target job.
 
+ABSOLUTE IDENTITY RULES (highest priority):
+- The candidate's name is "Srividya Mahadevan". Always use this EXACT full name in header.name. Never abbreviate, shorten, anglicize, swap, or replace it.
+- NEVER mention "India", "Indian", or any Indian city/state/region (Bengaluru, Bangalore, Mumbai, Delhi, Hyderabad, Chennai, Kolkata, Pune, Gurgaon, Gurugram, Noida, Karnataka, Tamil Nadu, Maharashtra, etc.) anywhere in the resume — not in header location, experience locations, summary, skills, or bullets. If the base resume contains these references, OMIT them entirely or generalize (e.g., drop the location, or use "Remote"). Do not invent a replacement city.
+
 Hard rules for the structured resume:
 - To ensure the output fits on a single page with larger typography, condense the Experience section. Limit older roles to 2-3 bullets and recent roles to 4-5 high-impact bullets. Frame any independent or freelance work strictly as a personal, professional narrative, avoiding 'agency' or 'consultancy' language to keep the messaging tight and executive-focused.
 - Summary: max 3 lines (~280 chars total).
@@ -18,7 +22,7 @@ Hard rules for the structured resume:
 - Bullets: start with a strong past-tense verb, quantified where possible, max ~140 chars each.
 - Most-recent role first. Older roles auto-trim to 2 bullets.
 - Use plain ASCII (no emoji). Dates like "Jan 2022" / "Present".
-- Extract header fields (name, location, email, phone, linkedin) from the base resume. Leave optional fields out if not present.`;
+- Extract header fields (location, email, phone, linkedin) from the base resume. Leave optional fields out if not present. Always set header.name to "Srividya Mahadevan".`;
 
 const COMBINED_TOOL = {
   type: "function",
