@@ -6,11 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText } from "lucide-react";
+import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText, FileDown } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion, TailoredResume } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import ResumeDocument from "@/components/ResumeDocument";
+import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
+import { exportResumeDocx } from "@/lib/exportDocx";
 
 interface PrevTailored {
   id: string;
@@ -76,7 +78,7 @@ export default function Tailor() {
       if (error) throw error;
       const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
       setSuggestions(result.suggestions ?? []);
-      setResume(result.resume ?? null);
+      setResume(result.resume ? sanitizeResume(result.resume) : null);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -92,6 +94,18 @@ export default function Tailor() {
       toast.error(msg);
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const exportDocx = async () => {
+    if (!resume) return;
+    const safe = sanitizeResume(resume);
+    const fname = `${FULL_NAME} — ${job?.title ?? "Resume"}${job?.company ? " — " + job.company : ""}.docx`;
+    try {
+      await exportResumeDocx(safe, fname);
+      toast.success("DOCX downloaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Export failed");
     }
   };
 
