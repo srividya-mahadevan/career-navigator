@@ -1,39 +1,36 @@
-## Diagnosis
+## Plan
 
-The scan **isn't broken** — it's running too long, so the client times out before any rows are inserted.
+The latest scan completed successfully, but the strict filter removed every result: `150 of 150` scraped jobs were dropped. The current settings are searching for `Product Marketing` and `Customer Success`, but the actor is returning broad unrelated titles, so the code needs to stop trusting the LinkedIn URL query alone and use the actor input more directly.
 
-Evidence from edge-function logs (run started 16:54:59):
-- 6 LinkedIn URLs built (2 titles × 3 locations) ✅
-- All 6 returned ~100 items each (600 raw items total)
-- Run never reached the strict-filter / insert step before the client request closed
-- `scan_runs` row for this run still has `finished_at = NULL` and `total_count = 0`
+## Changes to implement
 
-Two root causes:
+1. **Update the scan input sent to Apify**
+   - For each configured title/location pair, send explicit actor fields in addition to the LinkedIn URL, such as:
+     - `title`
+     - `location`
+     - `rows` / `limit`
+     - `proxy`
+   - Keep the URL fallback, but no longer rely on only `urls: [linkedinUrl]` because the actor appears to ignore the quoted LinkedIn keyword URL.
 
-1. **Wrong cap field.** The valig actor's input schema uses `limit` (default 100), not `count` / `maxItems`. We've been pulling 100 items per branch instead of the intended cap, blowing past the edge function's wall-clock budget.
-2. **Scan runs sequentially.** 6 Apify calls × ~30 s each = ~3 min, beyond the typical edge-function client timeout.
+2. **Improve title matching without making it broad again**
+   - Keep the strict “title must contain configured phrase” rule.
+   - Normalize punctuation, spacing, and separators before comparing.
+   - Add support for multiple acceptable title phrases, so settings like `Customer Success Manager`, `Customer Success Specialist`, `Product Marketing Manager`, and `Senior Product Marketing Manager` can match exactly enough without accepting unrelated roles.
 
-## Fix
+3. **Add diagnostics to the scan result**
+   - Store/use scan counts that distinguish:
+     - scraped rows
+     - rows dropped by strict title filter
+     - rows inserted
+   - Log the search branches and sampled returned titles so the issue is visible immediately if Apify returns unrelated jobs again.
 
-### `supabase/functions/scan-jobs/index.ts`
+4. **Adjust Settings copy/defaults**
+   - Make the Exact Job Titles field clearer: it should contain job-title phrases that must literally appear in the returned job title.
+   - Update the current default/examples to more realistic phrases that match actual LinkedIn titles, rather than broad department terms.
 
-1. **Use the correct cap field.** Replace `count: 40` with `limit: 25` in the Apify input. (25 is plenty since we strict-filter afterward, and it cuts per-call latency.)
+## Technical notes
 
-2. **Run branches in parallel.** Replace the sequential `for (const location of locations)` await loop with `Promise.all(...)` over all `title × location` combos. Six concurrent Apify calls finish in ~the time of one, well under the timeout.
-
-3. **Keep the strict post-filter exactly as-is** — it's correct and is the "double lock" the user asked for. Just add a per-row console log of dropped titles (capped at 10) so it's easy to verify in logs.
-
-4. **Add a hard time budget**: wrap each Apify call in `Promise.race` with a 60 s timeout so one slow branch can't sink the whole scan.
-
-5. **Cleanup.** Mark the lingering `scan_runs` row (the 16:54:59 one with no `finished_at`) as errored so the Job Feed's "last scan" indicator doesn't get stuck on it. Done via a small one-shot insert/update at the start of the next run if a previous run is older than 5 min and still unfinished.
-
-### Verification
-
-1. Trigger a manual scan from the Job Feed.
-2. Edge-function logs should show all 6 branches starting within a second of each other and the whole run completing in under 60 s.
-3. Look for the `strict filter dropped X of Y` log line.
-4. Confirm new rows appear in `public.jobs` whose `title` (lowercased) contains `product marketing` or `customer success`.
-
-### Out of scope
-
-No UI changes, no DB schema changes — settings, Clear Feed button, and Job Feed all stay as-is.
+- Primary file: `supabase/functions/scan-jobs/index.ts`
+- Supporting file: `src/pages/Settings.tsx` only if copy/default examples need adjustment.
+- No database schema change is required unless we decide to persist extra diagnostic fields later; the first fix can be done in code/logging only.
+- After implementation, deploy `scan-jobs`, run a test scan, and verify from backend logs/database rows that the filter is no longer dropping every scraped job.

@@ -46,33 +46,18 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
 }
 
 
+// valig~linkedin-jobs-scraper "remote" codes: 1 = on-site, 2 = remote, 3 = hybrid
 const WORK_TYPE_CODES: Record<string, string> = {
+  onsite: "1",
   remote: "2",
   hybrid: "3",
-  onsite: "1",
 };
 
-function buildLinkedInUrl(opts: {
-  title: string;
-  location: string;
-  workTypes: string[]; // ["remote","hybrid","onsite"]
-}): string {
-  const cleanTitle = opts.title.trim().replace(/["']/g, "");
-  const keywords = `"${cleanTitle}"`;
-  const params = new URLSearchParams({
-    keywords,
-    location: opts.location,
-    f_TPR: "r86400",
-    sortBy: "DD",
-  });
-  // Only set f_WT when it's a meaningful subset (not all three)
-  const codes = opts.workTypes
-    .map((w) => WORK_TYPE_CODES[w])
-    .filter(Boolean);
-  if (codes.length > 0 && codes.length < 3) {
-    params.set("f_WT", codes.join(","));
-  }
-  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+function workTypeCodes(workTypes: string[]): string[] {
+  const codes = workTypes.map((w) => WORK_TYPE_CODES[w]).filter(Boolean);
+  // If all three (or none) are selected, omit the filter so the actor returns everything.
+  if (codes.length === 0 || codes.length >= 3) return [];
+  return codes;
 }
 
 function deriveScope(location: string): "remote_na" | "local_gta" {
@@ -158,7 +143,8 @@ Deno.serve(async (req) => {
     if (!workTypes.length) throw new Error("No work types selected. Pick at least one in Settings.");
 
     // Build all branches up front, then run them in parallel
-    const branches: { title: string; location: string; url: string; scope: "remote_na" | "local_gta" }[] = [];
+    const remoteCodes = workTypeCodes(workTypes);
+    const branches: { title: string; location: string; scope: "remote_na" | "local_gta" }[] = [];
     for (const rawTitle of exactTitles) {
       const title = rawTitle.trim();
       if (!title) continue;
@@ -167,7 +153,6 @@ Deno.serve(async (req) => {
           title,
           location,
           scope: deriveScope(location),
-          url: buildLinkedInUrl({ title, location, workTypes }),
         });
       }
     }
@@ -177,13 +162,17 @@ Deno.serve(async (req) => {
     let lastError = "";
 
     const results = await Promise.all(branches.map(async (b) => {
-      console.log(`[scan-jobs] start "${b.title}" @ ${b.location} → ${b.url}`);
+      const input: Record<string, unknown> = {
+        title: b.title,
+        location: b.location,
+        datePosted: "r86400",
+        limit: 25,
+        proxy: { useApifyProxy: true },
+      };
+      if (remoteCodes.length) input.remote = remoteCodes;
+      console.log(`[scan-jobs] start "${b.title}" @ ${b.location} (remote=${remoteCodes.join(",") || "any"})`);
       try {
-        const items = await runApify(settings.apify_token, settings.apify_actor_id, {
-          urls: [b.url],
-          limit: 25,
-          proxy: { useApifyProxy: true },
-        });
+        const items = await runApify(settings.apify_token, settings.apify_actor_id, input);
         console.log(`[scan-jobs] done "${b.title}" @ ${b.location} → ${items.length} items`);
         return { ok: true as const, branch: b, items };
       } catch (e) {
