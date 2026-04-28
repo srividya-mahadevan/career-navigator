@@ -166,6 +166,8 @@ interface Suggestion {
   section: string;
   original_text: string;
   new_text: string;
+  category?: "Critical" | "Strategic" | "Refinement";
+  type?: "Keyword Gap" | "Messaging Simplicity" | "Executive Impact" | "Narrative Pivot";
 }
 
 interface TailoredResume {
