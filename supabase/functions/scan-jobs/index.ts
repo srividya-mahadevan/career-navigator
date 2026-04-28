@@ -39,11 +39,16 @@ async function runApify(token: string, actorId: string, input: unknown): Promise
   return (await res.json()) as ApifyJob[];
 }
 
+const WORK_TYPE_CODES: Record<string, string> = {
+  remote: "2",
+  hybrid: "3",
+  onsite: "1",
+};
+
 function buildLinkedInUrl(opts: {
   title: string;
   location: string;
-  geoId?: string;
-  remote?: boolean;
+  workTypes: string[]; // ["remote","hybrid","onsite"]
 }): string {
   const cleanTitle = opts.title.trim().replace(/["']/g, "");
   const keywords = `"${cleanTitle}"`;
@@ -53,9 +58,22 @@ function buildLinkedInUrl(opts: {
     f_TPR: "r86400",
     sortBy: "DD",
   });
-  if (opts.remote) params.set("f_WT", "2");
-  if (opts.geoId) params.set("geoId", opts.geoId);
+  // Only set f_WT when it's a meaningful subset (not all three)
+  const codes = opts.workTypes
+    .map((w) => WORK_TYPE_CODES[w])
+    .filter(Boolean);
+  if (codes.length > 0 && codes.length < 3) {
+    params.set("f_WT", codes.join(","));
+  }
   return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+}
+
+function deriveScope(location: string): "remote_na" | "local_gta" {
+  const l = location.toLowerCase();
+  if (l.includes("toronto") || l.includes("gta") || l.includes("ontario")) {
+    return "local_gta";
+  }
+  return "remote_na";
 }
 
 function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
