@@ -49,7 +49,7 @@ function toRow(item: ApifyJob, scope: "remote_na" | "local_gta") {
     if (!isNaN(d.getTime())) dateIso = d.toISOString().slice(0, 10);
   }
   return {
-    title: norm(item.title) || "Untitled role",
+    title: norm(item.title || item.position) || "Untitled role",
     company: norm(item.companyName || item.company) || null,
     location: norm(item.location) || null,
     description: norm(item.description || item.descriptionText) || null,
