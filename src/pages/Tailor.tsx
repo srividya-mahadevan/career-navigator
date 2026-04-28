@@ -124,12 +124,12 @@ export default function Tailor() {
     const accepted = suggestions
       .filter((s) => decisions[s.id] === "accepted")
       .map((s) => ({ ...s, new_text: edited[s.id] ?? s.new_text }));
-    const { error } = await supabase.from("tailored_resumes").insert({
+    const { error } = await supabase.from("tailored_resumes").insert([{
       job_id: jobId,
       tailored_text: finalText,
-      tailored_json: resume,
-      accepted_suggestions: accepted,
-    });
+      tailored_json: resume as unknown as never,
+      accepted_suggestions: accepted as unknown as never,
+    }]);
     if (error) toast.error(error.message);
     else {
       toast.success("Tailored resume saved");
