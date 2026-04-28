@@ -5,15 +5,23 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM_PROMPT = `You are an expert executive resume editor. You return TWO things in a single tool call:
+const SYSTEM_PROMPT = `You are an expert executive resume editor. You return THREE things in a single tool call:
 
 1) "suggestions": 3-7 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically.
 
 2) "resume": a fully tailored, structured one-page resume optimized for the target job.
 
+3) "talking_points": a 30-second elevator pitch tailored to this exact job, plus EXACTLY 3 likely behavioral interview questions specific to this role's responsibilities.
+
 ABSOLUTE IDENTITY RULES (highest priority):
 - The candidate's name is "Srividya Mahadevan". Always use this EXACT full name in header.name. Never abbreviate, shorten, anglicize, swap, or replace it.
 - NEVER mention "India", "Indian", or any Indian city/state/region (Bengaluru, Bangalore, Mumbai, Delhi, Hyderabad, Chennai, Kolkata, Pune, Gurgaon, Gurugram, Noida, Karnataka, Tamil Nadu, Maharashtra, etc.) anywhere in the resume — not in header location, experience locations, summary, skills, or bullets. If the base resume contains these references, OMIT them entirely or generalize (e.g., drop the location, or use "Remote"). Do not invent a replacement city.
+
+SIMPLICITY AUDIT (mandatory, applies to every bullet and summary line):
+- Each sentence ≤ 25 words.
+- Plain English. Avoid jargon: synergy, leverage, holistic, ideate, paradigm, robust, seamless, mission-critical, best-in-class, thought leader, drive value, north star, stakeholder alignment.
+- Outcome-led: lead with quantified impact, not activity.
+- Every bullet starts with a strong past-tense verb (Led, Launched, Built, Drove, Grew, Reduced, Shipped, Designed, Delivered, Scaled, Owned, Negotiated, Closed, Saved, Cut, Tripled, Doubled, Secured, Won, Authored, Architected, Spearheaded, Established, Optimized).
 
 Hard rules for the structured resume:
 - To ensure the output fits on a single page with larger typography, condense the Experience section. Limit older roles to 2-3 bullets and recent roles to 4-5 high-impact bullets. Frame any independent or freelance work strictly as a personal, professional narrative, avoiding 'agency' or 'consultancy' language to keep the messaging tight and executive-focused.
@@ -28,7 +36,7 @@ const COMBINED_TOOL = {
   type: "function",
   function: {
     name: "return_tailored",
-    description: "Return both granular suggestions and a structured one-page tailored resume.",
+    description: "Return granular suggestions, a structured one-page tailored resume, and interview talking points.",
     parameters: {
       type: "object",
       properties: {
@@ -111,8 +119,17 @@ const COMBINED_TOOL = {
           required: ["header", "experience", "education", "skills"],
           additionalProperties: false,
         },
+        talking_points: {
+          type: "object",
+          properties: {
+            pitch_30s: { type: "string" },
+            behavioral_questions: { type: "array", items: { type: "string" } },
+          },
+          required: ["pitch_30s", "behavioral_questions"],
+          additionalProperties: false,
+        },
       },
-      required: ["suggestions", "resume"],
+      required: ["suggestions", "resume", "talking_points"],
       additionalProperties: false,
     },
   },
@@ -134,13 +151,26 @@ interface TailoredResume {
   extras?: Array<{ heading: string; items: string[] }>;
 }
 
+interface TalkingPoints {
+  pitch_30s: string;
+  behavioral_questions: string[];
+}
+
 interface CombinedResult {
   suggestions: Suggestion[];
   resume: TailoredResume;
+  talking_points: TalkingPoints;
 }
 
-function userPrompt(baseResume: string, job: { title: string; company?: string | null; description?: string | null }) {
-  return `JOB TITLE: ${job.title}
+function userPrompt(
+  baseResume: string,
+  job: { title: string; company?: string | null; description?: string | null },
+  instructions?: string,
+) {
+  const priority = instructions?.trim()
+    ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
+    : "";
+  return `${priority}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION:
@@ -151,12 +181,17 @@ BASE RESUME (verbatim):
 ${baseResume}
 """
 
-Return BOTH:
+Return:
 - 3-7 suggestion objects (original_text must appear verbatim in the base resume).
-- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.`;
+- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.
+- "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
 }
 
-async function callLovableAI(baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<CombinedResult> {
+async function callLovableAI(
+  baseResume: string,
+  job: { title: string; company?: string | null; description?: string | null },
+  instructions?: string,
+): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
 
@@ -170,7 +205,7 @@ async function callLovableAI(baseResume: string, job: { title: string; company?:
       model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt(baseResume, job) },
+        { role: "user", content: userPrompt(baseResume, job, instructions) },
       ],
       tools: [COMBINED_TOOL],
       tool_choice: { type: "function", function: { name: "return_tailored" } },
@@ -191,17 +226,23 @@ async function callLovableAI(baseResume: string, job: { title: string; company?:
   return {
     suggestions: (parsed.suggestions ?? []) as Suggestion[],
     resume: parsed.resume as TailoredResume,
+    talking_points: (parsed.talking_points ?? { pitch_30s: "", behavioral_questions: [] }) as TalkingPoints,
   };
 }
 
-async function callGemini(apiKey: string, baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<CombinedResult> {
+async function callGemini(
+  apiKey: string,
+  baseResume: string,
+  job: { title: string; company?: string | null; description?: string | null },
+  instructions?: string,
+): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { role: "system", parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job) }] }],
+      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -280,8 +321,16 @@ async function callGemini(apiKey: string, baseResume: string, job: { title: stri
               },
               required: ["header", "experience", "education", "skills"],
             },
+            talking_points: {
+              type: "OBJECT",
+              properties: {
+                pitch_30s: { type: "STRING" },
+                behavioral_questions: { type: "ARRAY", items: { type: "STRING" } },
+              },
+              required: ["pitch_30s", "behavioral_questions"],
+            },
           },
-          required: ["suggestions", "resume"],
+          required: ["suggestions", "resume", "talking_points"],
         },
       },
     }),
@@ -299,13 +348,15 @@ async function callGemini(apiKey: string, baseResume: string, job: { title: stri
   return {
     suggestions: (parsed.suggestions ?? []) as Suggestion[],
     resume: parsed.resume as TailoredResume,
+    talking_points: (parsed.talking_points ?? { pitch_30s: "", behavioral_questions: [] }) as TalkingPoints,
   };
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
-    const { job_id } = await req.json();
+    const body = await req.json();
+    const { job_id, instructions } = body as { job_id?: string; instructions?: string };
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
@@ -327,13 +378,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job);
+      result = await callLovableAI(settings.base_resume, job, instructions);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."
@@ -353,7 +404,13 @@ Deno.serve(async (req) => {
       }
     }
 
-    return new Response(JSON.stringify({ suggestions: result.suggestions, resume: result.resume, provider, warning }), {
+    return new Response(JSON.stringify({
+      suggestions: result.suggestions,
+      resume: result.resume,
+      talking_points: result.talking_points,
+      provider,
+      warning,
+    }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {
