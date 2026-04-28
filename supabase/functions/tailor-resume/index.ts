@@ -382,7 +382,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions } = body as { job_id?: string; instructions?: string };
+    const { job_id, instructions, red_gaps, simplicity_flags } = body as {
+      job_id?: string;
+      instructions?: string;
+      red_gaps?: string[];
+      simplicity_flags?: SimplicityFlag[];
+    };
+    const redGaps = Array.isArray(red_gaps) ? red_gaps.slice(0, 15) : [];
+    const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags.slice(0, 15) : [];
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
@@ -404,13 +411,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."
