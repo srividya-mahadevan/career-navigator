@@ -351,7 +351,29 @@ export default function Tailor() {
           </Card>
 
           {/* AI Suggestions */}
-          <Card className="rounded-xl">
+          <div className="space-y-4">
+            <Card className="rounded-xl">
+              <CardHeader className="pb-3">
+                <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-blue-600" />
+                  Specific Instructions for this Version
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Optional — passed to the AI as a top-priority constraint.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <Textarea
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  placeholder="e.g. Focus on RAG experience and B2B SaaS GTM launches"
+                  rows={3}
+                  className="resize-none text-sm"
+                />
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-xl">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold text-foreground inline-flex items-center gap-2">
