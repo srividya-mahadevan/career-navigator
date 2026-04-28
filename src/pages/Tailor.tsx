@@ -202,6 +202,35 @@ export default function Tailor() {
   const overflowLines = Math.ceil(overflowPx / LINE_HEIGHT_PX);
   const fitsPage = contentHeight > 0 && overflowPx <= 0;
 
+  const handleSimplify = useCallback(async (bullet: string): Promise<string> => {
+    try {
+      const { data, error } = await supabase.functions.invoke("simplify-bullet", {
+        body: { bullet, jobTitle: job?.title, jobDescription: job?.description ?? "" },
+      });
+      if (error) throw error;
+      const next = (data as { rewritten?: string })?.rewritten?.trim();
+      if (!next) throw new Error("Empty rewrite");
+      return next;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Simplify failed");
+      throw e;
+    }
+  }, [job]);
+
+  const handleApplyBullet = useCallback((ri: number, bi: number, newText: string) => {
+    setResume((prev) => {
+      if (!prev) return prev;
+      const next: TailoredResume = {
+        ...prev,
+        experience: prev.experience.map((r, i) =>
+          i === ri ? { ...r, bullets: r.bullets.map((b, j) => (j === bi ? newText : b)) } : r,
+        ),
+      };
+      return sanitizeResume(next);
+    });
+    toast.success("Bullet replaced");
+  }, []);
+
   const save = async () => {
     if (!job) return;
     const accepted = suggestions
