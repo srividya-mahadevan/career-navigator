@@ -126,6 +126,7 @@ Deno.serve(async (req) => {
       try {
         const gtaItems = await runApify(settings.apify_token, settings.apify_actor_id, {
           searchQuery: title,
+          keyword: title,
           locationName: "Greater Toronto Area, Canada",
           location: "Greater Toronto Area",
           country: "CA",
@@ -136,6 +137,7 @@ Deno.serve(async (req) => {
           rows: 40,
           count: 40,
           maxItems: 40,
+          proxy: { useApifyProxy: true },
         });
         for (const item of gtaItems) {
           const row = toRow(item, "local_gta");
