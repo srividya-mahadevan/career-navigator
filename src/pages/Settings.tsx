@@ -139,17 +139,83 @@ export default function Settings() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Target Job Titles</CardTitle>
+            <CardTitle>Search Filters</CardTitle>
             <CardDescription>
-              Each title is searched twice: once for Remote (US/Canada) and once for Hybrid/On-site (GTA).
+              Apify uses these to narrow the LinkedIn scrape, then a strict title filter runs before saving so only matching roles are kept.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <TagInput
-              value={data.target_titles}
-              onChange={(target_titles) => setData({ ...data, target_titles })}
-              placeholder="Type a role and press Enter…"
-            />
+          <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <Label>Locations</Label>
+              <TagInput
+                value={data.locations}
+                onChange={(locations) => setData({ ...data, locations })}
+                placeholder="Add a location and press Enter…"
+              />
+              <div className="flex flex-wrap gap-2 pt-1">
+                {LOCATION_PRESETS.map((loc) => {
+                  const active = data.locations.includes(loc);
+                  return (
+                    <Button
+                      key={loc}
+                      type="button"
+                      variant={active ? "secondary" : "outline"}
+                      size="sm"
+                      onClick={() =>
+                        setData({
+                          ...data,
+                          locations: active
+                            ? data.locations.filter((l) => l !== loc)
+                            : [...data.locations, loc],
+                        })
+                      }
+                    >
+                      {loc}
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Work Type</Label>
+              <div className="flex flex-wrap gap-4 pt-1">
+                {WORK_TYPE_OPTIONS.map(({ value, label }) => {
+                  const checked = data.work_types.includes(value);
+                  return (
+                    <label
+                      key={value}
+                      className="flex items-center gap-2 text-sm cursor-pointer"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(c) =>
+                          setData({
+                            ...data,
+                            work_types: c
+                              ? [...data.work_types, value]
+                              : data.work_types.filter((w) => w !== value),
+                          })
+                        }
+                      />
+                      {label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Exact Job Titles</Label>
+              <TagInput
+                value={data.exact_titles}
+                onChange={(exact_titles) => setData({ ...data, exact_titles })}
+                placeholder="e.g. Product Marketing"
+              />
+              <p className="text-xs text-muted-foreground">
+                A scraped job is kept only if its title contains one of these phrases (case-insensitive).
+              </p>
+            </div>
           </CardContent>
         </Card>
 
