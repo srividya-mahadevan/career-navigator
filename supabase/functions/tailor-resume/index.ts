@@ -5,7 +5,14 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM_PROMPT = `You are an expert executive resume editor. You return THREE things in a single tool call:
+const SYSTEM_PROMPT = `You are an expert executive resume editor operating in GAP-DRIVEN mode. You return THREE things in a single tool call:
+
+GAP-DRIVEN MODE (highest priority — overrides all other behavior):
+- The user provides a list of MISSING JD KEYWORDS ("red gaps") and a list of FLAGGED BULLETS (length > 25 words or jargon).
+- Every "suggestions" item MUST EITHER (a) bridge a specific listed red gap by inserting it naturally into a real resume sentence, OR (b) rewrite a specific listed flagged bullet to be ≤25 words and jargon-free.
+- DO NOT produce generic career-coaching advice, soft-skill platitudes, "consider adding X", "highlight your leadership", or anything that is not a verbatim original→new edit tied to a listed gap or flag.
+- If both lists are empty, fall back to high-impact JD-aligned edits — but still verbatim.
+
 
 1) "suggestions": 3-7 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically.
 
@@ -162,15 +169,30 @@ interface CombinedResult {
   talking_points: TalkingPoints;
 }
 
+interface SimplicityFlag { bullet: string; issue: "long" | "jargon"; word?: string }
+
 function userPrompt(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
     : "";
-  return `${priority}JOB TITLE: ${job.title}
+  const gapBlock = (redGaps.length || simplicityFlags.length)
+    ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
+MISSING JD KEYWORDS to bridge (red gaps): ${redGaps.length ? redGaps.join(", ") : "(none)"}
+BULLETS TO FIX (length > 25 words or jargon):
+${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
+RULES:
+- Every suggestion MUST either inject one of the missing keywords above OR rewrite one of the flagged bullets above.
+- Do not provide generic career advice, coaching tips, or soft-skill recommendations.
+- "original_text" must be an EXACT verbatim substring of the base resume.
+=== END GAP-DRIVEN PRIORITY ===\n\n`
+    : "";
+  return `${priority}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION:
@@ -191,6 +213,8 @@ async function callLovableAI(
   baseResume: string,
   job: { title: string; company?: string | null; description?: string | null },
   instructions?: string,
+  redGaps: string[] = [],
+  simplicityFlags: SimplicityFlag[] = [],
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
