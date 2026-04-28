@@ -1,1 +1,10 @@
 project_id = "bhcskdwcyzmvflzkowpc"
+
+[functions.scan-jobs]
+verify_jwt = false
+
+[functions.tailor-resume]
+verify_jwt = false
+
+[functions.daily-scan]
+verify_jwt = false
