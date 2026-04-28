@@ -89,6 +89,7 @@ export default function Tailor() {
   const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
   const [atsView, setAtsView] = useState(false);
   const [appliedInstructions, setAppliedInstructions] = useState<string>("");
+  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
