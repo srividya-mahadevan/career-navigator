@@ -27,8 +27,8 @@ function SidebarContents({ collapsed, onToggle }: { collapsed: boolean; onToggle
       if (active) setNewCount(count ?? 0);
     };
     load();
-    const channel = supabase
-      .channel("layout-jobs-count")
+    const channel = supabase.channel(`layout-jobs-count-${Math.random().toString(36).slice(2)}`);
+    channel
       .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, () => load())
       .subscribe();
     return () => {
