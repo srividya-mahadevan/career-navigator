@@ -5,14 +5,26 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM_PROMPT =
-  "You are an expert executive resume editor. Suggest material improvements only. Focus on leadership, revenue impact, and scaling. Return ONLY a JSON array of objects with: id, section, original_text, and new_text. The original_text MUST be an EXACT verbatim substring from the provided base resume so it can be replaced programmatically.";
+const SYSTEM_PROMPT = `You are an expert executive resume editor. You return TWO things in a single tool call:
 
-const SUGGESTION_TOOL = {
+1) "suggestions": 3-7 high-impact verbatim edits the user can accept/reject. Each "original_text" MUST be an EXACT character-for-character substring of the provided base resume so it can be replaced programmatically.
+
+2) "resume": a fully tailored, structured one-page resume optimized for the target job.
+
+Hard rules for the structured resume:
+- To ensure the output fits on a single page with larger typography, condense the Experience section. Limit older roles to 2-3 bullets and recent roles to 4-5 high-impact bullets. Frame any independent or freelance work strictly as a personal, professional narrative, avoiding 'agency' or 'consultancy' language to keep the messaging tight and executive-focused.
+- Summary: max 3 lines (~280 chars total).
+- Skills: max 18 items, ordered by relevance to the target role.
+- Bullets: start with a strong past-tense verb, quantified where possible, max ~140 chars each.
+- Most-recent role first. Older roles auto-trim to 2 bullets.
+- Use plain ASCII (no emoji). Dates like "Jan 2022" / "Present".
+- Extract header fields (name, location, email, phone, linkedin) from the base resume. Leave optional fields out if not present.`;
+
+const COMBINED_TOOL = {
   type: "function",
   function: {
-    name: "return_suggestions",
-    description: "Return resume tailoring suggestions.",
+    name: "return_tailored",
+    description: "Return both granular suggestions and a structured one-page tailored resume.",
     parameters: {
       type: "object",
       properties: {
@@ -30,8 +42,73 @@ const SUGGESTION_TOOL = {
             additionalProperties: false,
           },
         },
+        resume: {
+          type: "object",
+          properties: {
+            header: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                title: { type: "string" },
+                location: { type: "string" },
+                email: { type: "string" },
+                phone: { type: "string" },
+                linkedin: { type: "string" },
+                website: { type: "string" },
+              },
+              required: ["name"],
+              additionalProperties: false,
+            },
+            summary: { type: "string" },
+            experience: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  company: { type: "string" },
+                  location: { type: "string" },
+                  start: { type: "string" },
+                  end: { type: "string" },
+                  bullets: { type: "array", items: { type: "string" } },
+                },
+                required: ["title", "company", "start", "end", "bullets"],
+                additionalProperties: false,
+              },
+            },
+            education: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  degree: { type: "string" },
+                  school: { type: "string" },
+                  year: { type: "string" },
+                  location: { type: "string" },
+                },
+                required: ["degree", "school"],
+                additionalProperties: false,
+              },
+            },
+            skills: { type: "array", items: { type: "string" } },
+            extras: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  heading: { type: "string" },
+                  items: { type: "array", items: { type: "string" } },
+                },
+                required: ["heading", "items"],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ["header", "experience", "education", "skills"],
+          additionalProperties: false,
+        },
       },
-      required: ["suggestions"],
+      required: ["suggestions", "resume"],
       additionalProperties: false,
     },
   },
@@ -42,6 +119,20 @@ interface Suggestion {
   section: string;
   original_text: string;
   new_text: string;
+}
+
+interface TailoredResume {
+  header: Record<string, string>;
+  summary?: string;
+  experience: Array<{ title: string; company: string; location?: string; start: string; end: string; bullets: string[] }>;
+  education: Array<{ degree: string; school: string; year?: string; location?: string }>;
+  skills: string[];
+  extras?: Array<{ heading: string; items: string[] }>;
+}
+
+interface CombinedResult {
+  suggestions: Suggestion[];
+  resume: TailoredResume;
 }
 
 function userPrompt(baseResume: string, job: { title: string; company?: string | null; description?: string | null }) {
@@ -56,10 +147,12 @@ BASE RESUME (verbatim):
 ${baseResume}
 """
 
-Return 3-7 high-impact suggestions. Each original_text must appear character-for-character in the base resume.`;
+Return BOTH:
+- 3-7 suggestion objects (original_text must appear verbatim in the base resume).
+- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.`;
 }
 
-async function callLovableAI(baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<{ suggestions: Suggestion[] }> {
+async function callLovableAI(baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
 
@@ -70,13 +163,13 @@ async function callLovableAI(baseResume: string, job: { title: string; company?:
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "google/gemini-3-flash-preview",
+      model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt(baseResume, job) },
       ],
-      tools: [SUGGESTION_TOOL],
-      tool_choice: { type: "function", function: { name: "return_suggestions" } },
+      tools: [COMBINED_TOOL],
+      tool_choice: { type: "function", function: { name: "return_tailored" } },
     }),
   });
 
@@ -91,10 +184,13 @@ async function callLovableAI(baseResume: string, job: { title: string; company?:
   const tc = data?.choices?.[0]?.message?.tool_calls?.[0];
   if (!tc?.function?.arguments) throw new Error("No tool call returned");
   const parsed = JSON.parse(tc.function.arguments);
-  return { suggestions: (parsed.suggestions ?? []) as Suggestion[] };
+  return {
+    suggestions: (parsed.suggestions ?? []) as Suggestion[],
+    resume: parsed.resume as TailoredResume,
+  };
 }
 
-async function callGemini(apiKey: string, baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<{ suggestions: Suggestion[] }> {
+async function callGemini(apiKey: string, baseResume: string, job: { title: string; company?: string | null; description?: string | null }): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
     method: "POST",
@@ -105,17 +201,83 @@ async function callGemini(apiKey: string, baseResume: string, job: { title: stri
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              id: { type: "STRING" },
-              section: { type: "STRING" },
-              original_text: { type: "STRING" },
-              new_text: { type: "STRING" },
+          type: "OBJECT",
+          properties: {
+            suggestions: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "STRING" },
+                  section: { type: "STRING" },
+                  original_text: { type: "STRING" },
+                  new_text: { type: "STRING" },
+                },
+                required: ["id", "section", "original_text", "new_text"],
+              },
             },
-            required: ["id", "section", "original_text", "new_text"],
+            resume: {
+              type: "OBJECT",
+              properties: {
+                header: {
+                  type: "OBJECT",
+                  properties: {
+                    name: { type: "STRING" },
+                    title: { type: "STRING" },
+                    location: { type: "STRING" },
+                    email: { type: "STRING" },
+                    phone: { type: "STRING" },
+                    linkedin: { type: "STRING" },
+                    website: { type: "STRING" },
+                  },
+                  required: ["name"],
+                },
+                summary: { type: "STRING" },
+                experience: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      title: { type: "STRING" },
+                      company: { type: "STRING" },
+                      location: { type: "STRING" },
+                      start: { type: "STRING" },
+                      end: { type: "STRING" },
+                      bullets: { type: "ARRAY", items: { type: "STRING" } },
+                    },
+                    required: ["title", "company", "start", "end", "bullets"],
+                  },
+                },
+                education: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      degree: { type: "STRING" },
+                      school: { type: "STRING" },
+                      year: { type: "STRING" },
+                      location: { type: "STRING" },
+                    },
+                    required: ["degree", "school"],
+                  },
+                },
+                skills: { type: "ARRAY", items: { type: "STRING" } },
+                extras: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      heading: { type: "STRING" },
+                      items: { type: "ARRAY", items: { type: "STRING" } },
+                    },
+                    required: ["heading", "items"],
+                  },
+                },
+              },
+              required: ["header", "experience", "education", "skills"],
+            },
           },
+          required: ["suggestions", "resume"],
         },
       },
     }),
@@ -130,7 +292,10 @@ async function callGemini(apiKey: string, baseResume: string, job: { title: stri
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error("Empty Gemini response");
   const parsed = JSON.parse(text);
-  return { suggestions: parsed as Suggestion[] };
+  return {
+    suggestions: (parsed.suggestions ?? []) as Suggestion[],
+    resume: parsed.resume as TailoredResume,
+  };
 }
 
 Deno.serve(async (req) => {
@@ -153,7 +318,7 @@ Deno.serve(async (req) => {
     if (!job) throw new Error("Job not found");
     if (!settings?.base_resume) throw new Error("Master resume is empty. Add it in Settings.");
 
-    let result: { suggestions: Suggestion[] };
+    let result: CombinedResult;
     let provider = "Lovable AI";
     let warning: string | undefined;
 
@@ -173,12 +338,8 @@ Deno.serve(async (req) => {
               : "Lovable AI failed — used your Gemini key as fallback.";
         } catch (e2) {
           const msg2 = e2 instanceof Error ? e2.message : String(e2);
-          if (msg === "CREDITS_EXHAUSTED") {
-            throw new Error("Lovable AI credits exhausted and Gemini fallback also failed: " + msg2);
-          }
-          if (msg === "RATE_LIMIT") {
-            throw new Error("Lovable AI rate limit and Gemini fallback also failed: " + msg2);
-          }
+          if (msg === "CREDITS_EXHAUSTED") throw new Error("Lovable AI credits exhausted and Gemini fallback also failed: " + msg2);
+          if (msg === "RATE_LIMIT") throw new Error("Lovable AI rate limit and Gemini fallback also failed: " + msg2);
           throw new Error(msg2);
         }
       } else {
@@ -188,7 +349,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    return new Response(JSON.stringify({ suggestions: result.suggestions, provider, warning }), {
+    return new Response(JSON.stringify({ suggestions: result.suggestions, resume: result.resume, provider, warning }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (e) {

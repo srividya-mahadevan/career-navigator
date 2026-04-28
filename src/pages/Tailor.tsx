@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -8,14 +8,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import type { Job, Suggestion } from "@/lib/types";
+import type { Job, Suggestion, TailoredResume } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import ResumeDocument from "@/components/ResumeDocument";
 
 interface PrevTailored {
   id: string;
   created_at: string;
   tailored_text: string;
+  tailored_json: TailoredResume | null;
 }
+
+// US Letter at 96 DPI minus 0.35in margins top+bottom
+const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96; // ~998
+const LINE_HEIGHT_PX = 18; // approx for 11.5pt at 1.15
 
 export default function Tailor() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -25,18 +31,21 @@ export default function Tailor() {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [resume, setResume] = useState<TailoredResume | null>(null);
   const [decisions, setDecisions] = useState<Record<string, "accepted" | "rejected" | "pending">>({});
   const [edited, setEdited] = useState<Record<string, string>>({});
   const [previous, setPrevious] = useState<PrevTailored[]>([]);
+  const [contentHeight, setContentHeight] = useState(0);
+  const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = async (id: string) => {
     const { data } = await supabase
       .from("tailored_resumes")
-      .select("id, created_at, tailored_text")
+      .select("id, created_at, tailored_text, tailored_json")
       .eq("job_id", id)
       .order("created_at", { ascending: false })
       .limit(10);
-    setPrevious((data ?? []) as PrevTailored[]);
+    setPrevious((data ?? []) as unknown as PrevTailored[]);
   };
 
   useEffect(() => {
@@ -65,8 +74,9 @@ export default function Tailor() {
         body: { job_id: jobId },
       });
       if (error) throw error;
-      const result = data as { suggestions: Suggestion[]; provider?: string; warning?: string };
+      const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
       setSuggestions(result.suggestions ?? []);
+      setResume(result.resume ?? null);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -76,7 +86,7 @@ export default function Tailor() {
       setDecisions(init);
       setEdited(initEdit);
       if (result.warning) toast.warning(result.warning);
-      else toast.success(`${result.suggestions?.length ?? 0} suggestions generated${result.provider ? ` (${result.provider})` : ""}`);
+      else toast.success(`Tailored resume ready${result.provider ? ` (${result.provider})` : ""}`);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Generation failed";
       toast.error(msg);
@@ -85,7 +95,7 @@ export default function Tailor() {
     }
   };
 
-  const finalResume = useMemo(() => {
+  const finalText = useMemo(() => {
     let out = baseResume;
     suggestions.forEach((s) => {
       if (decisions[s.id] === "accepted" && s.original_text && out.includes(s.original_text)) {
@@ -95,16 +105,31 @@ export default function Tailor() {
     return out;
   }, [baseResume, suggestions, decisions, edited]);
 
+  // Measure rendered resume height for the page-fit badge
+  useLayoutEffect(() => {
+    if (!docRef.current) return;
+    const update = () => setContentHeight(docRef.current?.scrollHeight ?? 0);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(docRef.current);
+    return () => ro.disconnect();
+  }, [resume]);
+
+  const overflowPx = Math.max(0, contentHeight - PAGE_HEIGHT_PX);
+  const overflowLines = Math.ceil(overflowPx / LINE_HEIGHT_PX);
+  const fitsPage = contentHeight > 0 && overflowPx <= 0;
+
   const save = async () => {
     if (!jobId) return;
     const accepted = suggestions
       .filter((s) => decisions[s.id] === "accepted")
       .map((s) => ({ ...s, new_text: edited[s.id] ?? s.new_text }));
-    const { error } = await supabase.from("tailored_resumes").insert({
+    const { error } = await supabase.from("tailored_resumes").insert([{
       job_id: jobId,
-      tailored_text: finalResume,
-      accepted_suggestions: accepted,
-    });
+      tailored_text: finalText,
+      tailored_json: resume as unknown as never,
+      accepted_suggestions: accepted as unknown as never,
+    }]);
     if (error) toast.error(error.message);
     else {
       toast.success("Tailored resume saved");
@@ -153,15 +178,15 @@ export default function Tailor() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={save} disabled={suggestions.length === 0}>
+            <Button variant="outline" onClick={save} disabled={!resume}>
               <Save className="h-4 w-4 mr-2" /> Save
             </Button>
-            <Button variant="outline" onClick={() => window.print()}>
+            <Button variant="outline" onClick={() => window.print()} disabled={!resume}>
               <Printer className="h-4 w-4 mr-2" /> Save as PDF
             </Button>
             <Button onClick={generate} disabled={generating}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
-              {suggestions.length ? "Regenerate" : "Generate Suggestions"}
+              {resume ? "Regenerate" : "Generate Tailored Resume"}
             </Button>
           </div>
         </div>
@@ -210,7 +235,7 @@ export default function Tailor() {
               {baseResume.trim() ? (
                 <Button onClick={generate} disabled={generating}>
                   {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
-                  Generate Suggestions
+                  Generate Tailored Resume
                 </Button>
               ) : (
                 <Button asChild variant="outline">
@@ -276,17 +301,49 @@ export default function Tailor() {
         </div>
       </div>
 
-      {/* Final preview (also the printable target) */}
-      {suggestions.length > 0 && (
+      {/* Final preview (printable target) */}
+      {resume && (
         <div className="px-8 pb-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Final Preview</CardTitle>
+              <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
+                <span>Final Preview</span>
+                <span className="page-fit-badge">
+                  {fitsPage ? (
+                    <Badge className="bg-success text-success-foreground">Fits 1 page ✓</Badge>
+                  ) : contentHeight === 0 ? null : (
+                    <Badge variant="destructive">Overflows by ~{overflowLines} line{overflowLines === 1 ? "" : "s"}</Badge>
+                  )}
+                </span>
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <pre className="resume-print whitespace-pre-wrap text-sm font-mono leading-relaxed">
-                {finalResume}
-              </pre>
+              <div className="flex justify-center bg-muted/30 p-6 rounded-md overflow-auto">
+                <div
+                  className="relative bg-white shadow-md"
+                  style={{
+                    width: `${8.5 * 96}px`,
+                    minHeight: `${PAGE_HEIGHT_PX}px`,
+                    padding: `${0.35 * 96}px`,
+                  }}
+                >
+                  <ResumeDocument ref={docRef} resume={resume} />
+                  {/* Page break overlay */}
+                  <div
+                    className="page-break-indicator pointer-events-none absolute left-0 right-0"
+                    style={{
+                      top: `${PAGE_HEIGHT_PX}px`,
+                      borderTop: "2px dashed hsl(var(--destructive))",
+                    }}
+                  >
+                    {overflowPx > 0 && (
+                      <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
+                        Page 2 →
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             </CardContent>
           </Card>
         </div>
