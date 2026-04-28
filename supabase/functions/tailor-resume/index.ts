@@ -412,14 +412,16 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
       simplicity_flags?: SimplicityFlag[];
+      match_grade_hint?: string;
     };
     const redGaps = Array.isArray(red_gaps) ? red_gaps.slice(0, 15) : [];
     const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags.slice(0, 15) : [];
+    const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
