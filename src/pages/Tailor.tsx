@@ -6,11 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText } from "lucide-react";
+import { Loader2, Wand2, ArrowLeft, ExternalLink, Printer, Check, X, Save, FileText, FileDown } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion, TailoredResume } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import ResumeDocument from "@/components/ResumeDocument";
+import { sanitizeResume, FULL_NAME } from "@/lib/sanitizeResume";
+import { exportResumeDocx } from "@/lib/exportDocx";
 
 interface PrevTailored {
   id: string;
@@ -76,7 +78,7 @@ export default function Tailor() {
       if (error) throw error;
       const result = data as { suggestions: Suggestion[]; resume: TailoredResume; provider?: string; warning?: string };
       setSuggestions(result.suggestions ?? []);
-      setResume(result.resume ?? null);
+      setResume(result.resume ? sanitizeResume(result.resume) : null);
       const init: Record<string, "pending"> = {};
       const initEdit: Record<string, string> = {};
       (result.suggestions ?? []).forEach((s) => {
@@ -92,6 +94,18 @@ export default function Tailor() {
       toast.error(msg);
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const exportDocx = async () => {
+    if (!resume) return;
+    const safe = sanitizeResume(resume);
+    const fname = `${FULL_NAME} — ${job?.title ?? "Resume"}${job?.company ? " — " + job.company : ""}.docx`;
+    try {
+      await exportResumeDocx(safe, fname);
+      toast.success("DOCX downloaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Export failed");
     }
   };
 
@@ -177,12 +191,15 @@ export default function Tailor() {
               {job.company} {job.location ? `• ${job.location}` : ""}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <Button variant="outline" onClick={save} disabled={!resume}>
               <Save className="h-4 w-4 mr-2" /> Save
             </Button>
             <Button variant="outline" onClick={() => window.print()} disabled={!resume}>
-              <Printer className="h-4 w-4 mr-2" /> Save as PDF
+              <Printer className="h-4 w-4 mr-2" /> PDF
+            </Button>
+            <Button variant="outline" onClick={exportDocx} disabled={!resume}>
+              <FileDown className="h-4 w-4 mr-2" /> DOCX
             </Button>
             <Button onClick={generate} disabled={generating}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
@@ -305,9 +322,12 @@ export default function Tailor() {
       {resume && (
         <div className="px-8 pb-6">
           <Card>
-            <CardHeader>
+            <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
-                <span>Final Preview</span>
+                <span className="flex items-center gap-2">
+                  Final Preview
+                  <span className="text-xs font-normal text-muted-foreground">— click any text to edit</span>
+                </span>
                 <span className="page-fit-badge">
                   {fitsPage ? (
                     <Badge className="bg-success text-success-foreground">Fits 1 page ✓</Badge>
@@ -318,16 +338,16 @@ export default function Tailor() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex justify-center bg-muted/30 p-6 rounded-md overflow-auto">
+              <div className="flex justify-center bg-slate-100 p-8 rounded-md overflow-auto">
                 <div
-                  className="relative bg-white shadow-md"
+                  className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
                   style={{
                     width: `${8.5 * 96}px`,
                     minHeight: `${PAGE_HEIGHT_PX}px`,
                     padding: `${0.35 * 96}px`,
                   }}
                 >
-                  <ResumeDocument ref={docRef} resume={resume} />
+                  <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
                   {/* Page break overlay */}
                   <div
                     className="page-break-indicator pointer-events-none absolute left-0 right-0"

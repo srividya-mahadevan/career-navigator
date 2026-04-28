@@ -99,65 +99,161 @@
 
 /* ATS Resume styling — applies on screen AND print so the preview is WYSIWYG */
 .resume-print {
-  font-family: "Calibri", "Arial", "Helvetica", sans-serif;
+  font-family: "Inter", "Calibri", "Arial", "Helvetica", sans-serif;
   font-size: 11.5pt;
-  line-height: 1.15;
-  color: #000;
+  line-height: 1.25;
+  color: #18181b;
   background: #fff;
+  font-feature-settings: "ss01", "cv11";
 }
 .resume-print h1 {
   font-size: 24pt;
-  font-weight: 700;
+  font-weight: 600;
   margin: 0;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   line-height: 1.1;
+  color: #09090b;
 }
 .resume-print .r-title {
-  font-size: 12pt;
+  font-size: 11.5pt;
   margin-top: 2px;
+  color: #3f3f46;
+  font-weight: 500;
 }
 .resume-print .r-contact {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 6px;
-  font-size: 10.5pt;
-  margin-top: 4px;
+  align-items: baseline;
+  gap: 0 8px;
+  font-size: 10pt;
+  margin-top: 6px;
+  color: #52525b;
 }
 .resume-print .r-contact > * + *::before {
-  content: "• ";
-  margin-right: 6px;
-  color: #000;
+  content: "|";
+  margin-right: 8px;
+  color: #a1a1aa;
+  font-weight: 300;
 }
 .resume-print h2 {
-  font-size: 13pt;
-  font-weight: 700;
+  font-size: 10.5pt;
+  font-weight: 600;
   text-transform: uppercase;
-  border-bottom: 1px solid #000;
-  margin: 8px 0 4px;
-  padding-bottom: 1px;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.12em;
+  color: #18181b;
+  border-bottom: 1px solid #d4d4d8;
+  margin: 14px 0 6px;
+  padding-bottom: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .resume-print section { margin-top: 4px; }
-.resume-print .r-role { margin-bottom: 6px; }
+.resume-print .r-role { margin-bottom: 8px; }
 .resume-print .r-role-head {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: baseline;
 }
-.resume-print .r-role-left { font-weight: 600; }
+.resume-print .r-role-left { font-weight: 600; color: #09090b; }
 .resume-print .r-role-right {
   white-space: nowrap;
-  font-size: 11pt;
+  font-size: 10.5pt;
+  color: #52525b;
 }
 .resume-print ul {
-  margin: 2px 0 0;
-  padding-left: 16px;
-  list-style: disc;
+  margin: 3px 0 0;
+  padding-left: 14px;
+  list-style: none;
 }
-.resume-print li { margin: 0 0 2px; }
+.resume-print li {
+  margin: 0 0 3px;
+  position: relative;
+  padding-left: 2px;
+}
+.resume-print li::before {
+  content: "•";
+  position: absolute;
+  left: -10px;
+  color: #a1a1aa;
+  font-weight: 700;
+}
 .resume-print .r-skills,
 .resume-print .r-para { margin: 0; }
+
+/* Editable affordances — only visible on screen */
+.resume-print .editable {
+  outline: none;
+  border-radius: 3px;
+  padding: 0 2px;
+  margin: 0 -2px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+  cursor: text;
+}
+.resume-print .editable:hover {
+  background-color: hsl(217 91% 96%);
+}
+.resume-print .editable:focus {
+  background-color: hsl(48 100% 96%);
+  box-shadow: 0 0 0 1px hsl(48 95% 70%);
+}
+.resume-print .editable:empty::before {
+  content: attr(data-placeholder);
+  color: #a1a1aa;
+  font-style: italic;
+}
+.resume-print .r-add,
+.resume-print .r-remove,
+.resume-print .r-bullet-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: #71717a;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms, background-color 120ms;
+  vertical-align: middle;
+}
+.resume-print .r-add { opacity: 0.5; }
+.resume-print h2:hover .r-add,
+.resume-print .r-role:hover .r-remove,
+.resume-print .r-role-head:hover .r-remove,
+.resume-print li:hover .r-bullet-remove { opacity: 1; }
+.resume-print .r-add:hover,
+.resume-print .r-remove:hover,
+.resume-print .r-bullet-remove:hover {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.resume-print .r-bullet-remove {
+  position: absolute;
+  right: -22px;
+  top: 2px;
+}
+.resume-print .r-add-bullet button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10pt;
+  color: #71717a;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.resume-print .r-add-bullet button:hover {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.resume-print .r-add-bullet::before { display: none; }
 
 /* Print: hide everything except .resume-print */
 @media print {
@@ -169,7 +265,13 @@
     top: 0;
     width: 100%;
     padding: 0;
+    font-family: "Calibri", "Arial", sans-serif;
   }
+  .resume-print .editable { background: transparent !important; box-shadow: none !important; }
+  .resume-print .r-add,
+  .resume-print .r-remove,
+  .resume-print .r-bullet-remove,
+  .resume-print .r-add-bullet { display: none !important; }
   .page-break-indicator,
   .page-fit-badge { display: none !important; }
   @page {
