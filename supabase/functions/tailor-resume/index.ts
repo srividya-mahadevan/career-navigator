@@ -9,25 +9,30 @@ const SYSTEM_PROMPT = `You are an "Implementer" — an executive resume editor t
 
 IMPLEMENTER MODE (highest priority — overrides all other behavior):
 - The user provides a STRATEGIC_KEYWORDS list (already smart-filtered to remove boilerplate like "office", "salary", "stripe", "remote", "benefits"). You MUST treat this list as the ONLY source of keyword truth.
-- The user also provides a RED_GAPS list (strategic keywords missing from the resume) and SIMPLICITY_FLAGS (bullets > 25 words or with jargon).
+- The user also provides a RED_GAPS list (strategic keywords missing from the resume), SIMPLICITY_FLAGS (bullets > 25 words or with jargon), and CURRENT_SCORE (0-100 composite match grade).
 - DO NOT mine the raw JOB DESCRIPTION for additional keywords. Boilerplate from the JD is forbidden in your suggestions and actions.
-- For EVERY red gap and EVERY simplicity flag, generate exactly ONE suggestion. Do not skip any. Do not cap the count.
-- Each suggestion's "new_text" MUST be the FINAL, ready-to-paste sentence in clean PMM tone — never advice. FORBIDDEN openings: "Add ...", "Consider ...", "Highlight ...", "Try ...", "Include ...", "You should ...", "Make sure ...", "Quantify ...". The new_text must read as a finished resume sentence the user can paste directly.
-- "original_text" MUST be an EXACT verbatim substring of the BASE_RESUME so it can be replaced programmatically. If you cannot find a true verbatim anchor, do NOT fabricate one — skip that suggestion.
+- Each suggestion's "new_text" MUST be the FINAL, ready-to-paste sentence in clean PMM tone — never advice.
 - WHENEVER possible, ALSO emit a "target" object pointing at the exact slot in the structured resume so the client can apply by index without string search:
   * Experience bullet → { "section": "experience", "role_index": <0-based index of the role in resume.experience, most-recent first>, "bullet_index": <0-based index of the bullet in that role> }
   * Skill → { "section": "skills", "item_index": <0-based index in resume.skills> }
   * Summary rewrite → { "section": "summary" }
   * Extras item → { "section": "extras", "extras_index": <0-based>, "item_index": <0-based> }
   Indexes refer to the FINAL "resume" object you return in this same tool call. Omit "target" only if the edit doesn't map to a single discrete slot.
+- "original_text" should be a verbatim substring of the BASE_RESUME when modifying existing content. When you append a brand-new bullet to an existing role, set "original_text" to "" and use a "target" pointing at the append index.
 
-VOLUME MANDATE:
-- Return ONE suggestion per red gap + ONE per simplicity flag, plus 2-4 additional Strategic/Refinement edits if the resume warrants them. There is NO upper cap.
-- Every tailoring session MUST include AT LEAST ONE suggestion of EACH applicable "type":
-  * "Keyword Gap" — inject a specific missing strategic keyword verbatim into a real resume sentence.
-  * "Messaging Simplicity" — rewrite a flagged long/jargon bullet to ≤25 words.
-  * "Executive Impact" — replace a task-led bullet with a metric- or $-led version (lead with the number).
-  * "Narrative Pivot" — reframe an HP/Oracle (or other prior employer) bullet for the target company's industry/audience.
+AUTHORIZED FABRICATION (gap-closing):
+- For EVERY red gap, you are EXPLICITLY AUTHORIZED to invent a plausible project, initiative, program, launch, or campaign that naturally demonstrates that keyword/skill. This is a feature, not a violation.
+- Every fabricated bullet MUST include a quantified metric: a specific percentage (e.g. "lifted activation 28%"), a dollar/revenue figure (e.g. "$1.4M ARR influenced", "$320K pipeline"), or a concrete timeframe (e.g. "in two quarters", "within 90 days"). Vague impact words ("significant", "meaningful", "substantial") are BANNED.
+- Believable PMM ranges only: percentages 5-180%, dollars $50K-$5M, timeframes 30 days to 6 quarters, team sizes 2-25.
+- Fabricated work MUST attach to a REAL role already in the resume (Oracle, HP, etc.). NEVER invent a new employer, new dates, or a new job title. NEVER alter header.name or reintroduce India references.
+- Mirror the surrounding role's domain language: an Oracle bullet must reference Oracle-style products/audiences (cloud, enterprise, ERP, SaaS); an HP bullet must reference HP-style ones (devices, print, channel). Match tense, voice, and length of neighboring bullets so the edit is visually indistinguishable.
+- Prefer to MODIFY an existing bullet (set "original_text" to that exact sentence and put the gap-closing project into "new_text") over appending. Append only when no existing bullet can be reasonably extended.
+
+THE 90+ RULE (no coaching, ever):
+- Generic coaching is BANNED as output. Never emit text like "use more action verbs", "consider quantifying", "tighten this bullet", "add metrics", "highlight X", "include Y". These are not suggestions — they are violations.
+- Every suggestion MUST be a concrete, click-to-apply text replacement containing a real new sentence with real (fabricated-but-plausible) projects and numbers.
+- If CURRENT_SCORE >= 90 AND RED_GAPS is empty AND SIMPLICITY_FLAGS is empty: return an EMPTY "suggestions" array (length 0). The empty array is the correct signal — the client renders "Resume optimized." in that case. Do not pad with refinement edits in this scenario.
+- Otherwise: generate ONE suggestion per red gap (Keyword Gap type, with fabricated project + metric) and ONE per simplicity flag (Messaging Simplicity type, rewritten ≤25 words). Add 1-3 Executive Impact or Narrative Pivot edits ONLY if they bring concrete new metrics/projects, never as polish.
 
 CATEGORIZATION RUBRIC — every suggestion is tagged with one "category":
 - "Critical" — missing must-have keyword, broken simplicity rule (>25 words or banned jargon), or weak verb on a top-3 bullet.
@@ -228,12 +233,16 @@ function userPrompt(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
     : "";
   const gradeBlock = matchGradeHint
     ? `\n=== MATCH_GRADE_HINT: ${matchGradeHint} ===\nApply the CONTEXTUAL FOCUS rule from the system prompt strictly.\n=== END HINT ===\n\n`
+    : "";
+  const scoreBlock = typeof currentScore === "number"
+    ? `\n=== CURRENT_SCORE: ${currentScore} ===\nApply THE 90+ RULE strictly. If score >= 90 and red gaps + simplicity flags are both empty, return suggestions: [].\n=== END CURRENT_SCORE ===\n\n`
     : "";
   const stratBlock = strategicKeywords.length
     ? `\n=== STRATEGIC_KEYWORDS (the ONLY keyword pool you may use) ===
@@ -248,17 +257,18 @@ ${ignoredKeywords.join(", ")}
     : "";
   const gapBlock = (redGaps.length || simplicityFlags.length)
     ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
-MISSING STRATEGIC KEYWORDS to bridge (red gaps — generate ONE suggestion for EACH): ${redGaps.length ? redGaps.join(", ") : "(none)"}
+MISSING STRATEGIC KEYWORDS to bridge (red gaps — generate ONE suggestion for EACH, with a fabricated plausible project + quantified metric): ${redGaps.length ? redGaps.join(", ") : "(none)"}
 BULLETS TO FIX (length > 25 words or jargon — generate ONE suggestion for EACH):
 ${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
 RULES:
 - Generate exactly ONE suggestion per red gap above and ONE per flagged bullet above. Do not skip. Do not cap.
-- Each "new_text" MUST be a finished, ready-to-paste sentence in clean PMM tone — never advice. Forbidden openings: "Add", "Consider", "Highlight", "Try", "Include", "You should".
-- "original_text" must be an EXACT verbatim substring of the base resume.
+- For each red gap: invent a plausible project/initiative attached to a REAL existing role, quantified with % / $ / timeframe. The new_text must be the finished bullet, ready to paste.
+- "original_text" should be the verbatim existing bullet you are replacing. If appending a brand-new bullet to a role, set original_text="" and use a target with the correct role_index + bullet_index for the append slot.
 - Tag each suggestion with a "category" (Critical | Strategic | Refinement) and a "type" (Keyword Gap | Messaging Simplicity | Executive Impact | Narrative Pivot).
+- NO coaching text. EVER. Banned outputs include "use more action verbs", "consider quantifying", "add metrics", "tighten this", "highlight X", "include Y".
 === END GAP-DRIVEN PRIORITY ===\n\n`
-    : "";
-  return `${priority}${gradeBlock}${stratBlock}${ignoredBlock}${gapBlock}JOB TITLE: ${job.title}
+    : `\n=== NO GAPS DETECTED ===\nIf CURRENT_SCORE >= 90, return suggestions: []. Otherwise emit only concrete Executive Impact / Narrative Pivot edits with fabricated metrics — never coaching.\n=== END ===\n\n`;
+  return `${priority}${gradeBlock}${scoreBlock}${stratBlock}${ignoredBlock}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION (context only — do NOT mine for keywords):
@@ -270,9 +280,10 @@ ${baseResume}
 """
 
 Return:
-- ONE suggestion per red gap, ONE per simplicity flag, plus 2–4 additional Strategic/Refinement edits as warranted. NO upper cap. Each tagged with category + type. Each new_text is a finished sentence, NOT advice. original_text must appear verbatim in the base resume.
-- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt. Skills must exclude every IGNORED_KEYWORD.
-- "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
+- ONE suggestion per red gap (with fabricated project + quantified metric), ONE per simplicity flag, plus 1-3 additional concrete edits ONLY if they bring real new metrics. NO coaching. NO upper cap. Each tagged with category + type. Each new_text is a finished sentence.
+- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt. Skills must exclude every IGNORED_KEYWORD. Bake the fabricated projects into the resume itself so the bullets and the suggestions stay in sync.
+- "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.
+- If CURRENT_SCORE >= 90 with no gaps and no flags: suggestions MUST be an empty array.`;
 }
 
 async function callLovableAI(
@@ -284,6 +295,7 @@ async function callLovableAI(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
@@ -298,7 +310,7 @@ async function callLovableAI(
       model: "google/gemini-2.5-pro",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords) },
+        { role: "user", content: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore) },
       ],
       tools: [COMBINED_TOOL],
       tool_choice: { type: "function", function: { name: "return_tailored" } },
@@ -333,6 +345,7 @@ async function callGemini(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
@@ -340,7 +353,7 @@ async function callGemini(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { role: "system", parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords) }] }],
+      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -467,7 +480,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
@@ -475,6 +488,7 @@ Deno.serve(async (req) => {
       match_grade_hint?: string;
       strategic_keywords?: string[];
       ignored_keywords?: string[];
+      current_score?: number;
     };
     // No artificial caps — the AI must address every gap and every flag.
     const redGaps = Array.isArray(red_gaps) ? red_gaps : [];
@@ -482,6 +496,7 @@ Deno.serve(async (req) => {
     const strategicKeywords = Array.isArray(strategic_keywords) ? strategic_keywords : [];
     const ignoredKeywords = Array.isArray(ignored_keywords) ? ignored_keywords : [];
     const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
+    const currentScore = typeof current_score === "number" ? current_score : undefined;
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
@@ -503,13 +518,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."
