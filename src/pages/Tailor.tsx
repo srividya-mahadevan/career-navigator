@@ -678,6 +678,53 @@ export default function Tailor() {
                   );
                 })()
               )}
+
+              {resolvedSuggestions.length > 0 && (
+                <div className="pt-3 border-t border-border mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setResolvedOpen((v) => !v)}
+                    className="w-full flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Resolved ({resolvedSuggestions.length})
+                    </span>
+                    <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", resolvedOpen && "rotate-180")} />
+                  </button>
+                  {resolvedOpen && (
+                    <ul className="mt-2 space-y-1.5">
+                      {resolvedSuggestions.map((s) => {
+                        const reason =
+                          decisions[s.id] === "accepted"
+                            ? "Accepted"
+                            : decisions[s.id] === "rejected"
+                              ? "Rejected"
+                              : "Auto-resolved";
+                        const canUndo = decisions[s.id] === "accepted" || decisions[s.id] === "rejected";
+                        return (
+                          <li key={s.id} className="flex items-center justify-between gap-2 text-xs rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+                            <span className="truncate text-muted-foreground">
+                              <span className="font-medium text-foreground">{s.section}</span>
+                              {s.type ? ` · ${s.type}` : ""}
+                              <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700">{reason}</span>
+                            </span>
+                            {canUndo && (
+                              <button
+                                type="button"
+                                onClick={() => handleUndo(s)}
+                                className="text-[11px] font-medium text-blue-600 hover:text-blue-700 shrink-0"
+                              >
+                                Undo
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
             </CardContent>
             </Card>
           </div>
