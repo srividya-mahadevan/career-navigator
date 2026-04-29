@@ -30,12 +30,14 @@ function gradeFor(score: number): { label: string; tone: string } {
 export default function MatchGrade({
   resume,
   jobDescription,
+  ignoredKeywords,
 }: {
   resume: TailoredResume;
   jobDescription: string;
+  ignoredKeywords?: Set<string>;
 }) {
-  const { score, grade, actions, kwPct, simPct } = useMemo(() => {
-    const hits = compareToResume(jobDescription, resume, 25);
+  const { score, grade, actions, kwPct, simPct, ignoredCount } = useMemo(() => {
+    const hits = compareToResume(jobDescription, resume, 25, ignoredKeywords);
     const present = hits.filter((h) => h.status === "present").length;
     const partial = hits.filter((h) => h.status === "partial").length;
     const missing = hits.filter((h) => h.status === "missing").map((h) => h.term);
@@ -56,31 +58,33 @@ export default function MatchGrade({
     const composite = Math.round(100 * (0.7 * kwScore + 0.3 * simScore));
     const g = gradeFor(composite);
 
+    // Actions sourced ONLY from filtered keyword/simplicity signals — no JD mining.
     const acts: string[] = [];
     if (missing.length > 0) {
-      acts.push(`Add "${missing.slice(0, 2).join("\" and \"")}" to Summary or Skills.`);
+      missing.slice(0, 4).forEach((m) => {
+        acts.push(`Inject "${m}" into Summary, Skills, or your most relevant bullet.`);
+      });
     }
     if (longBullets.length > 0) {
       acts.push(`Shorten ${longBullets.length} bullet${longBullets.length === 1 ? "" : "s"} in Experience to ≤25 words.`);
     }
     if (jargonHits.length > 0) {
-      acts.push(`Replace jargon (${JARGON.find((j) => jargonHits[0].toLowerCase().includes(j))}) with plain language.`);
+      const jword = JARGON.find((j) => jargonHits[0].toLowerCase().includes(j));
+      acts.push(`Replace jargon ("${jword}") with plain, outcome-led language.`);
     }
-    if (acts.length < 3 && verbScore < 0.8) {
+    if (verbScore < 0.8) {
       acts.push("Start more bullets with a strong past-tense verb (Led, Drove, Shipped, Reduced).");
-    }
-    if (acts.length < 3) {
-      acts.push("Add a quantified outcome (%, $, time saved) to your top role's first bullet.");
     }
 
     return {
       score: composite,
       grade: g,
-      actions: acts.slice(0, 3),
+      actions: acts, // no slice cap — show every action
       kwPct: Math.round(kwScore * 100),
       simPct: Math.round(simScore * 100),
+      ignoredCount: ignoredKeywords?.size ?? 0,
     };
-  }, [resume, jobDescription]);
+  }, [resume, jobDescription, ignoredKeywords]);
 
   return (
     <Card className="rounded-xl no-print">
@@ -121,6 +125,11 @@ export default function MatchGrade({
             ))}
           </ul>
         </div>
+        {ignoredCount > 0 && (
+          <div className="mt-2 text-[11px] text-muted-foreground italic">
+            {ignoredCount} keyword{ignoredCount === 1 ? "" : "s"} dismissed — score reflects the cleaned set.
+          </div>
+        )}
       </CardContent>
     </Card>
   );

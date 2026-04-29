@@ -26,7 +26,7 @@ import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewC
 import MatchGrade from "@/components/MatchGrade";
 import AtsPlainText from "@/components/AtsPlainText";
 import CoverageProgress from "@/components/CoverageProgress";
-import { compareToResume } from "@/lib/jdAnalysis";
+import { compareToResume, extractStrategicKeywords } from "@/lib/jdAnalysis";
 import { applySuggestionToResume, isAutoResolved } from "@/lib/applySuggestion";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import {
@@ -102,6 +102,10 @@ export default function Tailor() {
   const [appliedInstructions, setAppliedInstructions] = useState<string>("");
   const [filter, setFilter] = useState<Filter>("all");
   const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
+  const [ignoredKeywords, setIgnoredKeywords] = useState<Set<string>>(new Set());
+  // Snapshot of resume taken at AI generation time. Used to detect *user* edits
+  // for auto-resolve (so a fresh suggestion never auto-resolves on load).
+  const [baselineResume, setBaselineResume] = useState<TailoredResume | null>(null);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
@@ -134,6 +138,7 @@ export default function Tailor() {
       setBaseResume(s?.base_resume ?? "");
       setSuggestions([]);
       setResume(null);
+      setBaselineResume(null);
       setDecisions({});
       setEdited({});
       setDescExpanded(false);
@@ -142,11 +147,48 @@ export default function Tailor() {
       setAppliedInstructions("");
       setAtsView(false);
       setFilter("all");
+      // Load any persisted dismissed keywords for this job
+      if (j) {
+        try {
+          const raw = localStorage.getItem(`ignored-kw:${j.id}`);
+          setIgnoredKeywords(raw ? new Set(JSON.parse(raw)) : new Set());
+        } catch {
+          setIgnoredKeywords(new Set());
+        }
+      } else {
+        setIgnoredKeywords(new Set());
+      }
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
     return () => { cancelled = true; };
   }, [params.jobId, loadPrevious]);
+
+  // Persist ignored keywords per-job
+  useEffect(() => {
+    if (!job) return;
+    try {
+      localStorage.setItem(`ignored-kw:${job.id}`, JSON.stringify(Array.from(ignoredKeywords)));
+    } catch {
+      /* ignore quota errors */
+    }
+  }, [ignoredKeywords, job]);
+
+  const dismissKeyword = useCallback((term: string) => {
+    setIgnoredKeywords((prev) => {
+      const next = new Set(prev);
+      next.add(term.toLowerCase());
+      return next;
+    });
+  }, []);
+  const restoreKeyword = useCallback((term: string) => {
+    setIgnoredKeywords((prev) => {
+      const next = new Set(prev);
+      next.delete(term.toLowerCase());
+      return next;
+    });
+  }, []);
+  const resetIgnored = useCallback(() => setIgnoredKeywords(new Set()), []);
 
   const generate = async () => {
     if (!job) return;
@@ -156,9 +198,16 @@ export default function Tailor() {
     }
     setGenerating(true);
     try {
-      const redGaps = resume && job.description
-        ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
-        : [];
+      // Smart Filter: feed the AI ONLY strategic keywords (no boilerplate),
+      // and respect the user's dismissed keywords so the AI doesn't keep
+      // resurrecting them.
+      const allStrategic = job.description ? extractStrategicKeywords(job.description, 40) : [];
+      const filteredStrategic = allStrategic.filter(({ term }) => !ignoredKeywords.has(term.toLowerCase()));
+      const redGaps = resume
+        ? compareToResume(job.description ?? "", resume, 40, ignoredKeywords)
+            .filter((h) => h.status === "missing")
+            .map((h) => h.term)
+        : filteredStrategic.map((k) => k.term);
       const simplicityFlags = resume ? computeFlags(resume) : [];
       const matchGradeHint = resume && job.description ? quickGrade(job.description, resume) : undefined;
       const trimmedInstr = instructions.trim();
@@ -169,6 +218,10 @@ export default function Tailor() {
           red_gaps: redGaps,
           simplicity_flags: simplicityFlags,
           match_grade_hint: matchGradeHint,
+          // Strategic keyword pool — the AI is told to ONLY reference these,
+          // never the raw JD, when generating advice/actions.
+          strategic_keywords: filteredStrategic.map((k) => k.term),
+          ignored_keywords: Array.from(ignoredKeywords),
         },
       });
       if (error) throw error;
@@ -179,8 +232,10 @@ export default function Tailor() {
         provider?: string;
         warning?: string;
       };
+      const tailored = result.resume ? sanitizeResume(result.resume) : null;
       setSuggestions(result.suggestions ?? []);
-      setResume(result.resume ? sanitizeResume(result.resume) : null);
+      setResume(tailored);
+      setBaselineResume(tailored); // snapshot for auto-resolve detection
       setTalkingPoints(result.talking_points ?? null);
       setAppliedInstructions(trimmedInstr);
       const init: Record<string, "pending"> = {};
@@ -283,16 +338,22 @@ export default function Tailor() {
     }
   };
 
+  // A suggestion is auto-resolved ONLY when its anchor was present in the
+  // baseline (the AI's first tailored output) and is now gone — i.e. the user
+  // actually edited that sentence after generation. Without this guard, fresh
+  // suggestions whose new_text already lives in the baseline would skip
+  // 'Pending' and land in 'Resolved' on load.
   const autoResolvedIds = useMemo(() => {
-    if (!resume) return new Set<string>();
+    if (!resume || !baselineResume) return new Set<string>();
     const ids = new Set<string>();
     suggestions.forEach((s) => {
-      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
-        ids.add(s.id);
-      }
+      if (decisions[s.id] === "accepted" || decisions[s.id] === "rejected") return;
+      const wasInBaseline = !isAutoResolved(s, baselineResume); // anchor present at gen time
+      const goneNow = isAutoResolved(s, resume);
+      if (wasInBaseline && goneNow) ids.add(s.id);
     });
     return ids;
-  }, [suggestions, decisions, resume]);
+  }, [suggestions, decisions, resume, baselineResume]);
 
   if (loading) {
     return (
@@ -334,8 +395,15 @@ export default function Tailor() {
     : activeSuggestions.filter((s) => (s.category ?? "Refinement") === filter);
 
   const handleAccept = (s: Suggestion) => {
+    if (!resume) return;
+    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+    if (!changed) {
+      toast.error("Couldn't locate the original sentence — leaving the suggestion pending.");
+      return;
+    }
+    setResume(sanitizeResume(nextResume));
     setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
-    if (resume) setResume(sanitizeResume(applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text)));
+    toast.success("Edit applied to resume");
   };
   const handleReject = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
   const handleUndo = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "pending" }));
@@ -346,9 +414,22 @@ export default function Tailor() {
 
   const scoreSheet = resume && (
     <div className="space-y-5 p-5 overflow-y-auto h-full">
-      <CoverageProgress resume={resume} jobDescription={description} onExport={exportDocx} />
-      <MatchGrade resume={resume} jobDescription={description} />
-      <KeywordGap jobDescription={description} resume={resume} baseResume={baseResume} />
+      <CoverageProgress
+        resume={resume}
+        jobDescription={description}
+        onExport={exportDocx}
+        ignoredKeywords={ignoredKeywords}
+      />
+      <MatchGrade resume={resume} jobDescription={description} ignoredKeywords={ignoredKeywords} />
+      <KeywordGap
+        jobDescription={description}
+        resume={resume}
+        baseResume={baseResume}
+        ignoredKeywords={ignoredKeywords}
+        onDismiss={dismissKeyword}
+        onRestore={restoreKeyword}
+        onResetIgnored={resetIgnored}
+      />
       <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
     </div>
   );
@@ -706,7 +787,7 @@ function InboxPanel({
                   <div className="flex items-center gap-2 mt-2">
                     <Button size="sm" className="h-7 px-2.5 gap-1 bg-success hover:bg-success/90 text-success-foreground"
                       onClick={() => onAccept(s)}>
-                      <Check className="h-3 w-3" /> Apply
+                      <Check className="h-3 w-3" /> Apply Edit
                     </Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-destructive"
                       onClick={() => onReject(s)}>

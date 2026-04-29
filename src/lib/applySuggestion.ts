@@ -15,42 +15,50 @@ export function resumeFullText(r: TailoredResume): string {
 
 /**
  * Replace the first occurrence of `from` with `to` inside the resume's
- * structured fields. Returns the next resume. If `from` is empty, the new
- * text is appended to the summary (or pushed as a new bullet to the first role).
+ * structured fields. Returns { changed, resume }. `changed` is false when
+ * the anchor text could not be located AND no safe append target exists.
  */
 export function applySuggestionToResume(
   resume: TailoredResume,
   s: Suggestion,
   newText: string,
-): TailoredResume {
+): { changed: boolean; resume: TailoredResume } {
   const from = (s.original_text ?? "").trim();
   const to = (newText ?? "").trim();
   const next: TailoredResume = JSON.parse(JSON.stringify(resume));
 
+  if (!to) return { changed: false, resume: next };
+
   if (!from) {
     // No anchor — append intelligently
-    if (/skill/i.test(s.section) && to) {
+    if (/skill/i.test(s.section)) {
       if (!next.skills.some((k) => k.toLowerCase() === to.toLowerCase())) {
         next.skills.push(to);
+        return { changed: true, resume: next };
       }
-    } else if (/summary/i.test(s.section)) {
-      next.summary = (next.summary ? next.summary + " " : "") + to;
-    } else if (next.experience[0]) {
-      next.experience[0].bullets.push(to);
+      return { changed: false, resume: next };
     }
-    return next;
+    if (/summary/i.test(s.section)) {
+      next.summary = (next.summary ? next.summary + " " : "") + to;
+      return { changed: true, resume: next };
+    }
+    if (next.experience[0]) {
+      next.experience[0].bullets.push(to);
+      return { changed: true, resume: next };
+    }
+    return { changed: false, resume: next };
   }
 
   // Try summary
   if (next.summary && next.summary.includes(from)) {
     next.summary = next.summary.replace(from, to);
-    return next;
+    return { changed: true, resume: next };
   }
   // Skills
   for (let i = 0; i < next.skills.length; i++) {
     if (next.skills[i] === from) {
       next.skills[i] = to;
-      return next;
+      return { changed: true, resume: next };
     }
   }
   // Experience bullets
@@ -58,7 +66,7 @@ export function applySuggestionToResume(
     for (let i = 0; i < role.bullets.length; i++) {
       if (role.bullets[i].includes(from)) {
         role.bullets[i] = role.bullets[i].replace(from, to);
-        return next;
+        return { changed: true, resume: next };
       }
     }
   }
@@ -68,14 +76,13 @@ export function applySuggestionToResume(
       for (let i = 0; i < ex.items.length; i++) {
         if (ex.items[i].includes(from)) {
           ex.items[i] = ex.items[i].replace(from, to);
-          return next;
+          return { changed: true, resume: next };
         }
       }
     }
   }
-  // Fallback: append to summary so the change still lands somewhere
-  next.summary = (next.summary ? next.summary + " " : "") + to;
-  return next;
+  // Anchor not found — caller decides whether to fall back. Do NOT silently mutate.
+  return { changed: false, resume: next };
 }
 
 /** True when the suggestion's original_text no longer appears in the resume. */

@@ -21,14 +21,16 @@ export default function CoverageProgress({
   jobDescription,
   onExport,
   exportDisabled,
+  ignoredKeywords,
 }: {
   resume: TailoredResume;
   jobDescription: string;
   onExport: () => void;
   exportDisabled?: boolean;
+  ignoredKeywords?: Set<string>;
 }) {
   const { keyword, simplicity, impact, optimized } = useMemo(() => {
-    const hits = jobDescription ? compareToResume(jobDescription, resume, 25) : [];
+    const hits = jobDescription ? compareToResume(jobDescription, resume, 25, ignoredKeywords) : [];
     const present = hits.filter((h) => h.status === "present").length;
     const partial = hits.filter((h) => h.status === "partial").length;
     const kw = hits.length ? Math.round(((present + 0.5 * partial) / hits.length) * 100) : 100;
@@ -49,7 +51,7 @@ export default function CoverageProgress({
       impact: imp,
       optimized: kw >= THRESHOLD && sim >= THRESHOLD && imp >= THRESHOLD,
     };
-  }, [resume, jobDescription]);
+  }, [resume, jobDescription, ignoredKeywords]);
 
   return (
     <Card className="rounded-xl no-print">
