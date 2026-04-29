@@ -295,6 +295,7 @@ async function callLovableAI(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ): Promise<CombinedResult> {
   const key = Deno.env.get("LOVABLE_API_KEY");
   if (!key) throw new Error("LOVABLE_API_KEY missing");
