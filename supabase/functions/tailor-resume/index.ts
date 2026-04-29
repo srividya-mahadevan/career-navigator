@@ -518,13 +518,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords, currentScore);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."
