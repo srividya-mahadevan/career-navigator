@@ -345,6 +345,7 @@ async function callGemini(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
