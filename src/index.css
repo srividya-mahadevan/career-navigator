@@ -1,54 +1,60 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 215 25% 17%;
+    /* Calm Executive — warm canvas, ink-blue accent, editorial serif accents */
+    --background: 40 25% 97%;
+    --foreground: 215 30% 12%;
 
     --card: 0 0% 100%;
-    --card-foreground: 215 25% 17%;
+    --card-foreground: 215 30% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 215 25% 17%;
+    --popover-foreground: 215 30% 12%;
 
-    --primary: 217 91% 45%;
+    --primary: 218 70% 32%;
     --primary-foreground: 0 0% 100%;
-    --primary-soft: 217 91% 96%;
+    --primary-soft: 218 60% 96%;
 
-    --secondary: 215 16% 96%;
-    --secondary-foreground: 215 25% 17%;
+    --secondary: 40 18% 94%;
+    --secondary-foreground: 215 30% 12%;
 
-    --muted: 215 16% 96%;
-    --muted-foreground: 215 14% 45%;
+    --muted: 40 18% 94%;
+    --muted-foreground: 215 12% 42%;
 
-    --accent: 217 91% 96%;
-    --accent-foreground: 217 91% 30%;
+    --accent: 218 60% 96%;
+    --accent-foreground: 218 70% 28%;
 
-    --destructive: 0 72% 51%;
+    --destructive: 0 65% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 142 71% 38%;
+    --success: 152 55% 35%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 32 88% 48%;
     --warning-foreground: 0 0% 100%;
 
-    --border: 215 20% 91%;
-    --input: 215 20% 91%;
-    --ring: 217 91% 45%;
+    --border: 215 18% 90%;
+    --input: 215 18% 90%;
+    --ring: 218 70% 32%;
 
-    --radius: 0.5rem;
+    --radius: 0.75rem;
 
-    --sidebar-background: 215 30% 98%;
-    --sidebar-foreground: 215 20% 30%;
-    --sidebar-primary: 217 91% 45%;
+    --font-serif: 'Fraunces', 'Iowan Old Style', Georgia, serif;
+    --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    --sidebar-background: 40 22% 96%;
+    --sidebar-foreground: 215 20% 28%;
+    --sidebar-primary: 218 70% 32%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 217 91% 96%;
-    --sidebar-accent-foreground: 217 91% 30%;
-    --sidebar-border: 215 20% 91%;
-    --sidebar-ring: 217 91% 45%;
+    --sidebar-accent: 218 60% 96%;
+    --sidebar-accent-foreground: 218 70% 28%;
+    --sidebar-border: 215 18% 90%;
+    --sidebar-ring: 218 70% 32%;
   }
 
   .dark {
@@ -93,7 +99,22 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  .font-display {
+    font-family: var(--font-serif);
+    font-feature-settings: "ss01", "ss02";
+    letter-spacing: -0.015em;
+  }
+  /* Quiet section eyebrow used in the new workspace */
+  .eyebrow {
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: hsl(var(--muted-foreground));
   }
 }
 
