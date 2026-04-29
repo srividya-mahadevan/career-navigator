@@ -184,7 +184,7 @@ export async function exportResumeDocx(resume: TailoredResume, filename: string)
               format: LevelFormat.BULLET,
               text: "•",
               alignment: AlignmentType.LEFT,
-              style: { paragraph: { indent: { left: 360, hanging: 220 } } },
+              style: { paragraph: { indent: { left: 360, hanging: 360 } } },
             },
           ],
         },
