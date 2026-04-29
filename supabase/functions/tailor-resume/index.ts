@@ -201,6 +201,8 @@ function userPrompt(
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
   matchGradeHint?: string,
+  strategicKeywords: string[] = [],
+  ignoredKeywords: string[] = [],
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
@@ -208,22 +210,33 @@ function userPrompt(
   const gradeBlock = matchGradeHint
     ? `\n=== MATCH_GRADE_HINT: ${matchGradeHint} ===\nApply the CONTEXTUAL FOCUS rule from the system prompt strictly.\n=== END HINT ===\n\n`
     : "";
+  const stratBlock = strategicKeywords.length
+    ? `\n=== STRATEGIC_KEYWORDS (the ONLY keyword pool you may use) ===
+${strategicKeywords.join(", ")}
+You may NOT introduce any keyword that is not in this list. The raw JD below is for context/tone only.
+=== END STRATEGIC_KEYWORDS ===\n\n`
+    : "";
+  const ignoredBlock = ignoredKeywords.length
+    ? `\n=== IGNORED_KEYWORDS (FORBIDDEN — never include in resume, suggestions, or talking points) ===
+${ignoredKeywords.join(", ")}
+=== END IGNORED_KEYWORDS ===\n\n`
+    : "";
   const gapBlock = (redGaps.length || simplicityFlags.length)
     ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
-MISSING JD KEYWORDS to bridge (red gaps): ${redGaps.length ? redGaps.join(", ") : "(none)"}
-BULLETS TO FIX (length > 25 words or jargon):
+MISSING STRATEGIC KEYWORDS to bridge (red gaps — generate ONE suggestion for EACH): ${redGaps.length ? redGaps.join(", ") : "(none)"}
+BULLETS TO FIX (length > 25 words or jargon — generate ONE suggestion for EACH):
 ${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
 RULES:
-- Every suggestion MUST either inject one of the missing keywords above, rewrite one of the flagged bullets above, lead with a metric/$, or reframe a prior-employer bullet for the target industry.
-- Do not provide generic career advice, coaching tips, or soft-skill recommendations.
+- Generate exactly ONE suggestion per red gap above and ONE per flagged bullet above. Do not skip. Do not cap.
+- Each "new_text" MUST be a finished, ready-to-paste sentence in clean PMM tone — never advice. Forbidden openings: "Add", "Consider", "Highlight", "Try", "Include", "You should".
 - "original_text" must be an EXACT verbatim substring of the base resume.
 - Tag each suggestion with a "category" (Critical | Strategic | Refinement) and a "type" (Keyword Gap | Messaging Simplicity | Executive Impact | Narrative Pivot).
 === END GAP-DRIVEN PRIORITY ===\n\n`
     : "";
-  return `${priority}${gradeBlock}${gapBlock}JOB TITLE: ${job.title}
+  return `${priority}${gradeBlock}${stratBlock}${ignoredBlock}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
-JOB DESCRIPTION:
+JOB DESCRIPTION (context only — do NOT mine for keywords):
 ${job.description ?? "(no description provided)"}
 
 BASE RESUME (verbatim):
@@ -232,8 +245,8 @@ ${baseResume}
 """
 
 Return:
-- 8–12 suggestion objects across all 4 types (Keyword Gap, Messaging Simplicity, Executive Impact, Narrative Pivot), each tagged with category + type. original_text must appear verbatim in the base resume.
-- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt.
+- ONE suggestion per red gap, ONE per simplicity flag, plus 2–4 additional Strategic/Refinement edits as warranted. NO upper cap. Each tagged with category + type. Each new_text is a finished sentence, NOT advice. original_text must appear verbatim in the base resume.
+- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt. Skills must exclude every IGNORED_KEYWORD.
 - "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
 }
 
