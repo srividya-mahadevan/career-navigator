@@ -63,14 +63,24 @@ SIMPLICITY AUDIT (mandatory, applies to every bullet and summary line):
 Hard rules for the structured resume (1-PAGE EXECUTIVE CONTRACT — non-negotiable):
 - LENGTH CAPS: most-recent role MAX 4 bullets. Second role MAX 3 bullets. ALL older roles MAX 2 bullets. NEVER exceed these.
 - SUMMARY: max 3 lines / ~40 words / ~240 chars. Tight and outcome-led.
-- SKILLS: max 18 items, ordered by relevance to the target role. NEVER include any term from IGNORED_KEYWORDS.
 - ROLLUP: any role older than ~7 years from the most-recent role's end date should be aggressively truncated. If you have more than 4 roles total, fold the oldest tail into a single "extras" entry with heading "Previous Experience" and one summary item like "Title, Company (Year–Year) • Title, Company (Year–Year)".
 - ONE-IN, ONE-OUT: every NEW bullet you add to close a Keyword Gap MUST be paired with the removal of the WEAKEST existing bullet (lowest keyword density, oldest role, weakest verb, no metric). Net bullet count must be ≤ original. Encode the removal as a separate suggestion with action="remove", new_text="", and a target pointing at the bullet to drop.
 - PRIORITIZATION (what to keep vs. cut): 1) bullets containing strategic Heatmap keywords AND a quantified metric win; 2) experience from the last 5–7 years wins; 3) older experience gets truncated or rolled up.
-- Bullets: start with a strong past-tense verb, quantified where possible, max ~140 chars / ~25 words each.
-- Most-recent role first. Frame independent or freelance work as a personal professional narrative — avoid "agency"/"consultancy" language.
+
+SINGLE-LINE BULLET RULE (non-negotiable, applies to EVERY bullet you emit — in resume.experience and in suggestion.new_text):
+- HARD CAP: each bullet ≤ 90 characters total (including spaces and punctuation), and ≤ ~16 words. NEVER exceed 90 characters.
+- Brevity beats elegance. Drop articles ("the", "a", "an"). Use "&" instead of "and" where natural. Use compact verbs.
+- METRICS ARE NON-NEGOTIABLE: when a bullet contains a quantified token ($, %, "in N quarters", "within 90 days", team size), that token MUST survive any compression. Cut adjectives, connective phrases, and qualifiers instead.
+- Start with a strong past-tense verb. Most-recent role first. Frame freelance work as personal narrative — avoid "agency"/"consultancy".
 - Use plain ASCII (no emoji). Dates like "Jan 2022" / "Present".
 - Extract header fields (location, email, phone, linkedin) from the base resume. Leave optional fields out if not present. Always set header.name to "Srividya Mahadevan".
+
+SKILLS COMPRESSION RULE (non-negotiable):
+- Skills section MAX 180 characters total when comma-joined (≈ 2 rendered lines at 11pt Calibri). NEVER exceed 180 chars.
+- BANNED BASELINE SKILLS — never emit any of these (they waste space): communication, leadership, project management, microsoft office, ms office, excel, powerpoint, word, teamwork, problem solving, time management, collaboration, organization, presentation skills, interpersonal, work ethic, attention to detail, multitasking, adaptability.
+- Populate ONLY with high-value HARD skills drawn from STRATEGIC_KEYWORDS (heatmap pool), ordered by JD relevance. Examples of acceptable shape: "GTM Strategy", "Pricing & Packaging", "Sales Enablement", "Lifecycle Marketing", "Product Analytics", "A/B Testing", "RAG/LLM", "Cloud Infrastructure".
+- If STRATEGIC_KEYWORDS is sparse, fall back to PMM hard skills above — never to the banned list. NEVER include any term from IGNORED_KEYWORDS.
+- Secondary safety cap: max 18 items (the 180-char cap is primary).
 
 SUGGESTION ACTIONS:
 - action="replace" (default): swap original_text for new_text in the targeted slot.
