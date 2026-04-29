@@ -138,6 +138,7 @@ export default function Tailor() {
       setBaseResume(s?.base_resume ?? "");
       setSuggestions([]);
       setResume(null);
+      setBaselineResume(null);
       setDecisions({});
       setEdited({});
       setDescExpanded(false);
@@ -146,11 +147,48 @@ export default function Tailor() {
       setAppliedInstructions("");
       setAtsView(false);
       setFilter("all");
+      // Load any persisted dismissed keywords for this job
+      if (j) {
+        try {
+          const raw = localStorage.getItem(`ignored-kw:${j.id}`);
+          setIgnoredKeywords(raw ? new Set(JSON.parse(raw)) : new Set());
+        } catch {
+          setIgnoredKeywords(new Set());
+        }
+      } else {
+        setIgnoredKeywords(new Set());
+      }
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
     return () => { cancelled = true; };
   }, [params.jobId, loadPrevious]);
+
+  // Persist ignored keywords per-job
+  useEffect(() => {
+    if (!job) return;
+    try {
+      localStorage.setItem(`ignored-kw:${job.id}`, JSON.stringify(Array.from(ignoredKeywords)));
+    } catch {
+      /* ignore quota errors */
+    }
+  }, [ignoredKeywords, job]);
+
+  const dismissKeyword = useCallback((term: string) => {
+    setIgnoredKeywords((prev) => {
+      const next = new Set(prev);
+      next.add(term.toLowerCase());
+      return next;
+    });
+  }, []);
+  const restoreKeyword = useCallback((term: string) => {
+    setIgnoredKeywords((prev) => {
+      const next = new Set(prev);
+      next.delete(term.toLowerCase());
+      return next;
+    });
+  }, []);
+  const resetIgnored = useCallback(() => setIgnoredKeywords(new Set()), []);
 
   const generate = async () => {
     if (!job) return;
