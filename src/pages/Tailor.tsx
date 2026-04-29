@@ -105,6 +105,7 @@ export default function Tailor() {
   const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
   const [ignoredKeywords, setIgnoredKeywords] = useState<Set<string>>(new Set());
   const [manualCopy, setManualCopy] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
+  const [trimming, setTrimming] = useState(false);
   // Snapshot of resume taken at AI generation time. Used to detect *user* edits
   // for auto-resolve (so a fresh suggestion never auto-resolves on load).
   const [baselineResume, setBaselineResume] = useState<TailoredResume | null>(null);
