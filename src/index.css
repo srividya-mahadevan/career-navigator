@@ -338,7 +338,7 @@
     top: 0;
     width: 100%;
     padding: 0;
-    font-family: "Inter", "Helvetica Neue", "Arial", sans-serif;
+    font-family: "Calibri", "Arial", "Helvetica", sans-serif;
     color: #111;
   }
   /* Subdue colored headers on print so the doc looks ATS-clean */
@@ -348,9 +348,18 @@
   }
   .resume-print .r-role-sub { color: #444 !important; }
   .resume-print .editable { background: transparent !important; box-shadow: none !important; }
+  /* Strip spillover background and all editor affordances on print */
+  .resume-print li[data-overflow="true"] {
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin-left: 0 !important;
+  }
   .resume-print .r-add,
   .resume-print .r-remove,
   .resume-print .r-bullet-remove,
+  .resume-print .r-bullet-trim,
+  .resume-print .r-bullet-count,
   .resume-print .r-add-bullet { display: none !important; }
   .page-break-indicator,
   .page-fit-badge,
