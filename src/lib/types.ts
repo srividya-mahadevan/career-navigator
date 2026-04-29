@@ -23,6 +23,14 @@ export type SuggestionType =
   | "Executive Impact"
   | "Narrative Pivot";
 
+export interface SuggestionTarget {
+  section: "summary" | "skills" | "experience" | "extras";
+  role_index?: number;
+  bullet_index?: number;
+  item_index?: number;
+  extras_index?: number;
+}
+
 export interface Suggestion {
   id: string;
   section: string;
@@ -30,6 +38,7 @@ export interface Suggestion {
   new_text: string;
   category?: SuggestionCategory;
   type?: SuggestionType;
+  target?: SuggestionTarget;
 }
 
 export interface ResumeHeader {
