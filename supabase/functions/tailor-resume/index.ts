@@ -306,6 +306,8 @@ async function callGemini(
   redGaps: string[] = [],
   simplicityFlags: SimplicityFlag[] = [],
   matchGradeHint?: string,
+  strategicKeywords: string[] = [],
+  ignoredKeywords: string[] = [],
 ): Promise<CombinedResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetch(url, {
@@ -313,7 +315,7 @@ async function callGemini(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { role: "system", parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint) }] }],
+      contents: [{ role: "user", parts: [{ text: userPrompt(baseResume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: {
