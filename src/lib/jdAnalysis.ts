@@ -62,20 +62,28 @@ export function tokenize(text: string): string[] {
 export function extractTopKeywords(jd: string, limit = 25): { term: string; count: number }[] {
   const tokens = tokenize(jd);
   const freq = new Map<string, number>();
+  const bump = (term: string, weight: number) => {
+    freq.set(term, (freq.get(term) ?? 0) + weight);
+  };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.length < 3 || STOPWORDS.has(t) || /^\d+$/.test(t)) continue;
-    freq.set(t, (freq.get(t) ?? 0) + 1);
-    if (i + 1 < tokens.length) {
-      const t2 = tokens[i + 1];
-      if (t2.length >= 3 && !STOPWORDS.has(t2) && !/^\d+$/.test(t2)) {
-        const bg = `${t} ${t2}`;
-        freq.set(bg, (freq.get(bg) ?? 0) + 1);
+    bump(t, 1);
+    const t2 = tokens[i + 1];
+    if (t2 && t2.length >= 3 && !STOPWORDS.has(t2) && !/^\d+$/.test(t2)) {
+      bump(`${t} ${t2}`, 1.5);
+      const t3 = tokens[i + 2];
+      if (t3 && t3.length >= 3 && !STOPWORDS.has(t3) && !/^\d+$/.test(t3)) {
+        bump(`${t} ${t2} ${t3}`, 2);
       }
     }
   }
   return [...freq.entries()]
-    .map(([term, count]) => ({ term, count }))
+    .map(([term, count]) => {
+      const parts = term.split(" ");
+      const boost = parts.some((p) => STRATEGIC_NOUNS.has(p)) ? 1.4 : 1;
+      return { term, count: count * boost };
+    })
     .sort((a, b) => b.count - a.count)
     .slice(0, limit);
 }
