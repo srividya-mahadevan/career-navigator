@@ -47,7 +47,8 @@ function Editable({
   );
 }
 
-const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, editable = false }, ref) => {
+const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, editable = false, onTrim }, ref) => {
+  const [trimming, setTrimming] = useState<string | null>(null);
   const h = resume.header;
   const patch = (next: Partial<TailoredResume>) => onChange?.({ ...resume, ...next });
   const patchHeader = (next: Partial<typeof h>) => patch({ header: { ...h, ...next } });
