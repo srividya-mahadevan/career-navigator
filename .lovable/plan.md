@@ -1,91 +1,73 @@
 ## Goal
 
-Restructure `Tailor.tsx` from a long vertical scroll of 6+ cards into a calm, executive-grade **three-pane workspace** that keeps the job, the live resume, and the scorecard visible at all times. Other pages and the sidebar shell stay intact; only their visual tokens are gently refined for consistency.
+Layer four behavioral fixes onto the existing 3-pane "Calm Executive" Tailor workspace: stop suggestions from auto-resolving on load, remove suggestion caps, turn the AI into a true "Implementer" with a one-click Apply, feed AI only Smart-Filtered keywords, and let the user dismiss noisy keywords with a live re-grade.
 
----
+## 1. Fix auto-resolve & remove caps
 
-## 1. Visual language: "Calm Executive"
+**Problem:** `autoResolvedIds` (Tailor.tsx ~286–295) runs `isAutoResolved(s, resume)` immediately after generation. Because the AI's tailored `resume` already contains the `new_text`, every fresh suggestion matches as "auto-resolved" and skips Pending. Also, the "Top actions" list and AI volume have hard caps.
 
-A small, focused token refresh in `src/index.css` and `tailwind.config.ts` — no rewrite of components.
+**Changes:**
+- `src/pages/Tailor.tsx`
+  - Add a `manuallyTouched: Set<string>` state. A suggestion is only eligible for auto-resolve if its target sentence was edited *after* generation (track via a baseline snapshot of the resume taken in `generate()`).
+  - Replace `autoResolvedIds` logic: compare against `baselineResume` (snapshot at generation time), not the current `resume`. If the new_text already exists in the baseline, it is NOT auto-resolved — it stays Pending.
+  - Audit every action button (Apply / Dismiss / Undo / Apply Edit) and confirm `onClick={() => handler(s)}` form (never `onClick={handler(s)}`). Current bindings at lines 707–722 already use the arrow form; verify after refactor.
+- `src/components/MatchGrade.tsx`
+  - Remove `actions.slice(0, 3)` cap (line 79). Render every action the engine produces.
+- `supabase/functions/tailor-resume/index.ts`
+  - Remove `red_gaps.slice(0, 15)` and `simplicity_flags.slice(0, 15)` caps (lines 422–423). Pass full arrays.
+  - Strengthen system prompt: "Return one suggestion for EVERY red gap and EVERY simplicity flag provided. Do not cap the count."
 
-- **Canvas**: warm off-white `#FAF9F6` (HSL `40 25% 97%`) replacing pure white. Cards stay `#FFFFFF` so they float gently.
-- **Ink**: deepen foreground to graphite `215 30% 12%`; mute body text further to `215 12% 42%`.
-- **Accent**: shift primary from bright royal blue to a calmer ink blue `218 70% 32%` with a `218 60% 96%` soft tint. Keep semantic green/amber/red for status only.
-- **Borders**: `215 20% 92%` → `215 18% 90%` and reduce default card border to a single 1px hairline.
-- **Radius**: bump `--radius` from `0.5rem` to `0.75rem` for a softer, more editorial feel.
-- **Type**: load **Fraunces** (display, optical-size 600) for h1/h2 and **Inter** (already shipped) for body. One serif accent on section titles is what carries the "executive editorial" feel.
-- **Density**: a global `--space-unit` scale (4/8/12/16/24/32/48) and convert the page padding from `p-8` to a max-width `1440px` centered shell with `px-10`.
+## 2. AI as Implementer (verbatim replacement + Apply Edit)
 
-All token edits — no design-system overhaul, no new component library.
+**Changes:**
+- `supabase/functions/tailor-resume/index.ts`
+  - Tighten the tool schema: `original_text` MUST be an exact substring of base resume; `new_text` MUST be the final, ready-to-paste sentence (no advice, no "consider…", no placeholder brackets).
+  - Add prompt guardrails: reject any suggestion whose `new_text` reads as advice (starts with "Add", "Consider", "Highlight", "Try"). Phrasing must be PMM-tone, past-tense, ≤25 words, quantified where possible.
+- `src/pages/Tailor.tsx` — `handleAccept`
+  - Already calls `applySuggestionToResume`; rename the inbox button label from **Apply** to **Apply Edit**, keep behavior: replace `original_text` → `edited[s.id] ?? s.new_text` in the structured resume, then mark `decisions[s.id] = "accepted"` so the row moves to the Resolved tray automatically.
+  - If `applySuggestionToResume` returns no change (target not found), surface a toast and leave the row Pending instead of silently resolving.
 
-## 2. Tailor.tsx three-pane workspace
+## 3. Smart-Filter synchronization (no boilerplate keywords)
 
-Replace the current single scrolling stack with a fixed-height workspace (`h-[calc(100vh-4rem)]`) and three resizable columns powered by the existing `@/components/ui/resizable`.
+**Problem:** `MatchGrade`, `KeywordGap`, `CoverageProgress` all call `compareToResume(jobDescription, …)` which runs `extractTopKeywords` directly on raw JD text — pulling in noise like "stripe", "office", "salary".
 
-```text
-┌─────────────────────────────────────────────────────────────────────────────┐
-│ Sticky header: breadcrumb · job title · Save · PDF · DOCX · Regenerate     │
-├──────────────────┬───────────────────────────────────┬──────────────────────┤
-│ LEFT 28%         │ CENTER 44%                        │ RIGHT 28%            │
-│                  │                                   │                      │
-│ • Job summary    │  Live Resume Preview              │ Match Grade (A-F)    │
-│   (collapsible   │  (existing ResumeDocument,        │ + score number       │
-│    description)  │   ATS toggle in toolbar above)    │                      │
-│                  │                                   │ Coverage Progress    │
-│ • Lens / instr.  │  ── divider ──                    │ (3 thin bars)        │
-│   textarea       │                                   │                      │
-│                  │  Page-fit indicator stays bottom- │ Keyword Heatmap      │
-│ • AI Suggestions │  right of the document, as today. │ (compact pills)      │
-│   Inbox          │                                   │                      │
-│   - Critical (n) │                                   │ Simplicity Audit     │
-│   - Strategic(n) │                                   │ (collapsed by        │
-│   - Refinement   │                                   │  default, badge      │
-│   - Resolved     │                                   │  shows issue count)  │
-└──────────────────┴───────────────────────────────────┴──────────────────────┘
-```
+**Changes:**
+- `src/lib/jdAnalysis.ts`
+  - Add a curated `BOILERPLATE` blocklist (company perks, comp, logistics, legal): `office, salary, equity, benefits, pto, remote, hybrid, onsite, eeo, visa, sponsorship, compensation, bonus, insurance, 401k, healthcare, vacation, holiday, lunch, snacks, etc.` Plus a list of common payment-vendor / company nouns the user flagged (e.g., `stripe`, when used as a brand outside the candidate's domain — guarded by JD context).
+  - Extend `STOPWORDS` with these and filter inside `extractTopKeywords`.
+  - Add a new export `extractStrategicKeywords(jd)` that returns the Smart-Filter output (n-grams + nouns + strategic terms minus boilerplate). Make `compareToResume` use this internally so all three scorecards share one filtered source.
+- `src/pages/Tailor.tsx` — `generate()`
+  - Replace the `compareToResume(job.description, …)` call (line 160) with the strategic version, so `red_gaps` sent to the edge function are pre-filtered.
+- `supabase/functions/tailor-resume/index.ts`
+  - The edge function's "Top 3 Actions to hit A+" prompt section currently has access to the raw JD; restrict it to only the `red_gaps` + `simplicity_flags` arrays. Update the prompt to say: "You may ONLY reference terms present in the provided red_gaps array. Do NOT mine the JD for additional terms."
 
-Behaviour notes:
-- All three panes scroll independently; the page itself does not scroll.
-- The center pane is always visible — the resume is the hero.
-- Each side pane uses a quiet **section header** (Fraunces, small caps) + thin divider, no nested card chrome. This removes the "card inside card" look.
-- The resizable handles let the user widen the resume preview when polishing or widen the inbox when triaging suggestions.
-- Below 1280px, the right pane collapses into a slide-out panel toggled from the header (button: "Score & Coverage"). Below 1024px, the layout falls back to the existing tabbed stack so mobile/tablet still work.
+## 4. Dismiss Keyword override (live re-grade)
 
-## 3. Suggestion Inbox (left pane)
+**Changes:**
+- `src/pages/Tailor.tsx`
+  - Add new state: `const [ignoredKeywords, setIgnoredKeywords] = useState<Set<string>>(new Set())`.
+  - Persist per-job in `localStorage` key `ignored-kw:<job_id>` so dismissals survive a re-generate.
+  - Pass `ignoredKeywords` and `onDismiss` / `onRestore` down to `KeywordGap`, `MatchGrade`, `CoverageProgress`.
+- `src/lib/jdAnalysis.ts`
+  - `compareToResume(jd, resume, limit, ignored?: Set<string>)` filters out ignored terms BEFORE computing length/denominator, so coverage = present / (total − ignored).
+- `src/components/KeywordGap.tsx`
+  - Render a small `×` button on every pill (present, partial, missing). Click → `onDismiss(term)`. Already-ignored terms render in a collapsed "Ignored (n)" row with a "Restore" affordance.
+- `src/components/MatchGrade.tsx` & `src/components/CoverageProgress.tsx`
+  - Accept `ignoredKeywords` prop, forward to `compareToResume`. Grade and bars recompute via `useMemo` automatically.
+- Add a tiny inline note under each scorecard: "n keyword(s) ignored — affecting score." with a "Reset" link.
 
-The current accept/reject card UI is preserved internally, but framed as an **inbox**:
-- A small filter bar at the top: `All · Critical · Strategic · Refinement · Resolved`. One click filters the list — no separate sections that double-render.
-- Each suggestion becomes a tighter row (single line section/type, two-line diff, footer with Apply / Reject). No bordered card-in-card; just hairline dividers between rows.
-- A persistent header strip shows `n pending · n resolved` with a quiet "Mark all reviewed" link.
+## Files touched
 
-## 4. Header refinement
+- `src/pages/Tailor.tsx` — state for ignored keywords + baseline snapshot, button label, prop wiring
+- `src/lib/jdAnalysis.ts` — boilerplate blocklist, `extractStrategicKeywords`, `ignored` parameter
+- `src/lib/applySuggestion.ts` — return `{ changed: boolean, resume }` so we can detect no-op applies
+- `src/components/KeywordGap.tsx` — dismiss/restore UI, ignored prop
+- `src/components/MatchGrade.tsx` — remove slice cap, accept ignored prop
+- `src/components/CoverageProgress.tsx` — accept ignored prop
+- `supabase/functions/tailor-resume/index.ts` — remove caps, tighten Implementer prompt, restrict to filtered keywords
 
-- Breadcrumb stays.
-- Title typesets in Fraunces 28pt to anchor the page editorially.
-- The export buttons (`Save / PDF / DOCX / Regenerate`) collapse into a compact action group: a single primary "Regenerate" pill and a `…` overflow menu for Save / PDF / DOCX. Reduces the noisy button row.
+## Out of scope
 
-## 5. Other pages
-
-- `JobFeed.tsx`, `Settings.tsx`, `TailorIndex.tsx`, `AppLayout.tsx`: **no structural change**. They will simply inherit the new tokens (background, fonts, border, radius). I'll spot-check each to make sure nothing relies on a hardcoded `#fff` or removed token.
-
-## 6. Files touched
-
-| File | Change |
-| --- | --- |
-| `src/index.css` | new token values, Fraunces import, `.resume-print` colors retuned to new accent |
-| `tailwind.config.ts` | add `fontFamily.serif` (Fraunces) and `fontFamily.sans` (Inter), keep token names |
-| `src/pages/Tailor.tsx` | full structural rewrite into three resizable panes, section components extracted inline |
-| `src/components/ResumeDocument.tsx` | minor: ATS toggle moves from page header into a tiny toolbar above the document inside the center pane |
-| Spot fixes | `JobFeed.tsx` / `Settings.tsx` only if a hardcoded color breaks visually |
-
-No new dependencies (`react-resizable-panels` already powers `@/components/ui/resizable`). No backend, schema, or edge-function changes. No new routes.
-
----
-
-## Acceptance check
-
-1. Open a tailored job → see three columns, no page scroll, resume centered.
-2. Drag the divider — left pane widens, center pane reflows; preference persists in localStorage.
-3. Accept a suggestion → it instantly disappears from the Inbox and the Match Grade in the right pane recomputes without any layout shift.
-4. Resize browser to 1100px wide → right pane collapses into a slide-out; resume still fills available width.
-5. Visit Job Feed and Settings → same warm canvas, same Fraunces section headers, no broken cards.
+- No changes to the visual design system (Calm Executive tokens stay).
+- No new pages or routes.
+- No DB schema changes.
