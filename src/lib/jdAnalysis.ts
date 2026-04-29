@@ -12,6 +12,35 @@ export const STOPWORDS = new Set([
   "skills","skill","job","position","candidate","you'll","you’ll","will","must",
 ]);
 
+/**
+ * Boilerplate / non-strategic terms that pollute keyword extraction:
+ * comp & benefits, logistics, legal, generic company-life words, and
+ * common payment-vendor / brand nouns that are rarely the actual hiring signal.
+ */
+export const BOILERPLATE = new Set([
+  // comp & benefits
+  "salary","compensation","bonus","equity","stock","options","benefits","perks","insurance",
+  "healthcare","health","dental","vision","401k","pto","vacation","holiday","holidays","leave",
+  "parental","maternity","paternity",
+  // logistics / location
+  "office","onsite","on-site","remote","hybrid","relocation","relocate","commute","commuting",
+  "travel","timezone","time-zone",
+  // legal / hr
+  "eeo","equal","opportunity","employer","diversity","inclusion","visa","sponsorship","sponsor",
+  "background","check","authorization","authorized","citizen","citizenship",
+  // generic company-life
+  "lunch","snacks","coffee","gym","wellness","culture","fun","family","mission","vision",
+  "values","values-driven","passionate","passion","love","amazing","awesome","exciting","journey",
+  "growth","grow","scale","scaling","fast-paced","fast","paced","startup","unicorn",
+  // common brand / vendor names that show up as JD noise
+  "stripe","slack","notion","figma","jira","confluence","github","gitlab","zoom","gmail",
+  "google","microsoft","apple","amazon","meta","linkedin",
+  // job-posting filler
+  "apply","application","applicant","resume","cv","cover","letter","interview","hire","hiring",
+  "join","joining","build","building","help","helping","make","making","create","creating",
+  "looking","seeking","want","wanted","need","needs","love","loves",
+]);
+
 export function tokenize(text: string): string[] {
   return text
     .toLowerCase()
