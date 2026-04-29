@@ -3,9 +3,9 @@ import type { TailoredResume } from "./types";
 export const FULL_NAME = "Srividya Mahadevan";
 
 /** Max characters for a single resume bullet (single-line constraint at Calibri 11pt / 6.5in). */
-export const BULLET_LIMIT = 90;
+export const BULLET_LIMIT = 105;
 /** Threshold above which a bullet is flagged as visually overflowing in the preview. */
-export const BULLET_WARN = 95;
+export const BULLET_WARN = 110;
 
 /** Returns the visual character count for a bullet (trimmed). */
 export function bulletCharCount(b: string): number {

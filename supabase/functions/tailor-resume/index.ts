@@ -65,10 +65,12 @@ Hard rules for the structured resume (1-PAGE EXECUTIVE CONTRACT — non-negotiab
 - SUMMARY: max 3 lines / ~40 words / ~240 chars. Tight and outcome-led.
 - ROLLUP: any role older than ~7 years from the most-recent role's end date should be aggressively truncated. If you have more than 4 roles total, fold the oldest tail into a single "extras" entry with heading "Previous Experience" and one summary item like "Title, Company (Year–Year) • Title, Company (Year–Year)".
 - ONE-IN, ONE-OUT: every NEW bullet you add to close a Keyword Gap MUST be paired with the removal of the WEAKEST existing bullet (lowest keyword density, oldest role, weakest verb, no metric). Net bullet count must be ≤ original. Encode the removal as a separate suggestion with action="remove", new_text="", and a target pointing at the bullet to drop.
+- AUTONOMOUS PRIORITIZATION: You are explicitly authorized to silently drop the lowest-value existing bullet (no metric, no strategic keyword, weakest verb, oldest role) WITHOUT an explicit "remove" suggestion when needed to enforce the 1-page contract. The final "resume" object is the source of truth — keep it ≤ caps no matter what suggestions you emit. Act like a senior resume writer with full editorial authority.
 - PRIORITIZATION (what to keep vs. cut): 1) bullets containing strategic Heatmap keywords AND a quantified metric win; 2) experience from the last 5–7 years wins; 3) older experience gets truncated or rolled up.
 
 SINGLE-LINE BULLET RULE (non-negotiable, applies to EVERY bullet you emit — in resume.experience and in suggestion.new_text):
-- HARD CAP: each bullet ≤ 90 characters total (including spaces and punctuation), and ≤ ~16 words. NEVER exceed 90 characters.
+- HARD CAP: each bullet ≤ 105 characters total (including spaces and punctuation), and ≤ 18 words. NEVER exceed 105 characters.
+- VERB + KEYWORD + METRIC MANDATE: within those 105 chars, every bullet MUST combine all three: (1) a strong past-tense verb at the start, (2) at least one strategic keyword from STRATEGIC_KEYWORDS providing context, and (3) a quantified metric ($, %, timeframe, team size). If you cannot fit all three in 105 chars, rewrite tighter or drop the bullet entirely — never emit a bullet missing any of the three.
 - Brevity beats elegance. Drop articles ("the", "a", "an"). Use "&" instead of "and" where natural. Use compact verbs.
 - METRICS ARE NON-NEGOTIABLE: when a bullet contains a quantified token ($, %, "in N quarters", "within 90 days", team size), that token MUST survive any compression. Cut adjectives, connective phrases, and qualifiers instead.
 - Start with a strong past-tense verb. Most-recent role first. Frame freelance work as personal narrative — avoid "agency"/"consultancy".

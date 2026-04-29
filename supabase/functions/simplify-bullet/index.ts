@@ -6,7 +6,7 @@ const corsHeaders = {
 const SYSTEM = `You rewrite a single resume bullet to fit on ONE line in a Word doc.
 
 HARD RULES:
-- Output exactly ONE rewritten bullet, ≤ 90 characters total (including spaces and punctuation), and ≤ 16 words. NEVER exceed 90 characters.
+- Output exactly ONE rewritten bullet, ≤ 105 characters total (including spaces and punctuation), and ≤ 18 words. NEVER exceed 105 characters.
 - Lead with a strong past-tense verb (Led, Launched, Built, Drove, Grew, Reduced, Shipped, Designed, Delivered, Scaled, Owned, Negotiated, Closed, Saved, Cut, Tripled, Doubled, Secured, Won, Authored, Architected, Spearheaded, Established, Optimized).
 - METRICS ARE NON-NEGOTIABLE: every quantified token ($, %, timeframe, team size, named tool/product) in the original MUST survive. Cut adjectives, articles, and connective phrases instead. Drop "the", "a", "an"; use "&" for "and" where natural.
 - TRIM MODE: when the original is over-cap, ruthlessly compress. NEVER invent new metrics, products, or facts.
@@ -42,7 +42,7 @@ ${(jobDescription ?? "").slice(0, 1500)}
 ORIGINAL BULLET (${bullet.length} chars):
 ${bullet}
 
-Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics. Output MUST be ≤ 90 characters.`;
+Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics. Output MUST be ≤ 105 characters.`;
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",

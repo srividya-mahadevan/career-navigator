@@ -252,6 +252,20 @@ export function applySuggestionToResume(
     if (hit) return { changed: true, resume: next, reason: hit.reason };
   }
 
+  // 6) Aggressive squash fallback: strip everything but [a-z0-9] and substring-match.
+  const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const fromSquash = squash(from);
+  if (fromSquash.length >= 8) {
+    walkSlots(next, (slot) => {
+      if (squash(slot.value).includes(fromSquash)) {
+        slot.set(to);
+        hit = { reason: "fuzzy" };
+        return true;
+      }
+    });
+    if (hit) return { changed: true, resume: next, reason: hit.reason };
+  }
+
   return { changed: false, resume: next, reason: "not_found" };
 }
 

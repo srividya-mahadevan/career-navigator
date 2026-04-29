@@ -54,7 +54,7 @@ function roleHeader(left: string, right: string) {
 
 export async function exportResumeDocx(resume: TailoredResume, filename: string) {
   const h = resume.header;
-  const contact = [h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join("  |  ");
+  const contact = [h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" | ");
 
   const children: Paragraph[] = [];
 
@@ -123,7 +123,7 @@ export async function exportResumeDocx(resume: TailoredResume, filename: string)
 
   if (resume.skills.length) {
     children.push(sectionHeading("Skills"));
-    children.push(p(resume.skills.join(", ")));
+    children.push(p(resume.skills.join(" | ")));
   }
 
   resume.extras?.forEach((ex) => {
@@ -184,7 +184,7 @@ export async function exportResumeDocx(resume: TailoredResume, filename: string)
               format: LevelFormat.BULLET,
               text: "•",
               alignment: AlignmentType.LEFT,
-              style: { paragraph: { indent: { left: 360, hanging: 220 } } },
+              style: { paragraph: { indent: { left: 360, hanging: 360 } } },
             },
           ],
         },
