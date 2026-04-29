@@ -1018,7 +1018,7 @@ function ResumePanel({
             <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} onTrim={onTrim} />
             <div
               className="page-break-indicator pointer-events-none absolute left-0 right-0"
-              style={{ top: `${PAGE_HEIGHT_PX}px`, borderTop: "2px dashed hsl(var(--destructive))" }}
+              style={{ top: `${PAGE_MARGIN_IN * 96 + PAGE_HEIGHT_PX}px`, borderTop: "2px dashed hsl(var(--destructive))" }}
             >
               {overflowPx > 0 && (
                 <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
