@@ -125,6 +125,11 @@ export default function MatchGrade({
             ))}
           </ul>
         </div>
+        {ignoredCount > 0 && (
+          <div className="mt-2 text-[11px] text-muted-foreground italic">
+            {ignoredCount} keyword{ignoredCount === 1 ? "" : "s"} dismissed — score reflects the cleaned set.
+          </div>
+        )}
       </CardContent>
     </Card>
   );
