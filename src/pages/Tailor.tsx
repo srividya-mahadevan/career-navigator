@@ -338,16 +338,22 @@ export default function Tailor() {
     }
   };
 
+  // A suggestion is auto-resolved ONLY when its anchor was present in the
+  // baseline (the AI's first tailored output) and is now gone — i.e. the user
+  // actually edited that sentence after generation. Without this guard, fresh
+  // suggestions whose new_text already lives in the baseline would skip
+  // 'Pending' and land in 'Resolved' on load.
   const autoResolvedIds = useMemo(() => {
-    if (!resume) return new Set<string>();
+    if (!resume || !baselineResume) return new Set<string>();
     const ids = new Set<string>();
     suggestions.forEach((s) => {
-      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
-        ids.add(s.id);
-      }
+      if (decisions[s.id] === "accepted" || decisions[s.id] === "rejected") return;
+      const wasInBaseline = !isAutoResolved(s, baselineResume); // anchor present at gen time
+      const goneNow = isAutoResolved(s, resume);
+      if (wasInBaseline && goneNow) ids.add(s.id);
     });
     return ids;
-  }, [suggestions, decisions, resume]);
+  }, [suggestions, decisions, resume, baselineResume]);
 
   if (loading) {
     return (
