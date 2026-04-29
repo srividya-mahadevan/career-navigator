@@ -100,9 +100,9 @@ export function resumeText(resume: TailoredResume): string {
 }
 
 function isNoise(term: string): boolean {
-  // Drop any term whose tokens are all stopwords or boilerplate.
+  // Drop a phrase if ANY token is a stopword/boilerplate (stricter than before).
   const parts = term.split(" ");
-  return parts.every((p) => STOPWORDS.has(p) || BOILERPLATE.has(p));
+  return parts.some((p) => STOPWORDS.has(p) || BOILERPLATE.has(p));
 }
 
 /**
