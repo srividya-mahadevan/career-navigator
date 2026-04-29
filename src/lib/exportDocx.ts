@@ -54,7 +54,7 @@ function roleHeader(left: string, right: string) {
 
 export async function exportResumeDocx(resume: TailoredResume, filename: string) {
   const h = resume.header;
-  const contact = [h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join("  |  ");
+  const contact = [h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" | ");
 
   const children: Paragraph[] = [];
 
