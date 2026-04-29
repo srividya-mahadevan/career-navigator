@@ -26,7 +26,7 @@ import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewC
 import MatchGrade from "@/components/MatchGrade";
 import AtsPlainText from "@/components/AtsPlainText";
 import CoverageProgress from "@/components/CoverageProgress";
-import { compareToResume } from "@/lib/jdAnalysis";
+import { compareToResume, extractStrategicKeywords } from "@/lib/jdAnalysis";
 import { applySuggestionToResume, isAutoResolved } from "@/lib/applySuggestion";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import {
