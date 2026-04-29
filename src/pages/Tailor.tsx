@@ -519,6 +519,31 @@ export default function Tailor() {
                   <Inbox className="h-3 w-3" /> {activeSuggestions.length} pending
                 </span>
               )}
+              {resume && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium border",
+                    overLength
+                      ? "bg-destructive/10 text-destructive border-destructive/30"
+                      : "bg-muted text-muted-foreground border-border",
+                  )}
+                  title={overLength ? "Resume exceeds 1-page limit (~450 words)" : "1-page word count"}
+                >
+                  <FileText className="h-3 w-3" /> {wordCount} words
+                </span>
+              )}
+              {resume && overLength && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={trimFat}
+                  disabled={trimming}
+                  className="h-6 px-2 text-[11px] gap-1"
+                >
+                  {trimming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                  Trim Fat
+                </Button>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">
