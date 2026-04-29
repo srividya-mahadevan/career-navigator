@@ -1,11 +1,14 @@
-import { forwardRef, useCallback } from "react";
+import { forwardRef, useCallback, useState } from "react";
 import type { TailoredResume, ResumeExperience, ResumeEducation } from "@/lib/types";
-import { Plus, X, Trash2 } from "lucide-react";
+import { Plus, X, Trash2, Scissors, Loader2 } from "lucide-react";
+import { BULLET_LIMIT, BULLET_WARN, bulletCharCount } from "@/lib/sanitizeResume";
 
 interface Props {
   resume: TailoredResume;
   onChange?: (next: TailoredResume) => void;
   editable?: boolean;
+  /** Optional AI trim handler invoked when the user clicks the per-bullet Trim button. */
+  onTrim?: (roleIndex: number, bulletIndex: number) => Promise<void> | void;
 }
 
 /** contentEditable span — uses onBlur to avoid caret jumps. */
@@ -44,7 +47,8 @@ function Editable({
   );
 }
 
-const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, editable = false }, ref) => {
+const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, editable = false, onTrim }, ref) => {
+  const [trimming, setTrimming] = useState<string | null>(null);
   const h = resume.header;
   const patch = (next: Partial<TailoredResume>) => onChange?.({ ...resume, ...next });
   const patchHeader = (next: Partial<typeof h>) => patch({ header: { ...h, ...next } });
@@ -164,21 +168,57 @@ const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, ed
                 </div>
               )}
               <ul>
-                {role.bullets.map((b, j) => (
-                  <li key={j} className="group/bullet">
-                    {T(b, (v) => updateBullet(i, j, v), { placeholder: "Bullet…", as: "span", multiline: true })}
-                    {editable && (
-                      <button
-                        type="button"
-                        className="r-bullet-remove"
-                        onClick={() => removeBullet(i, j)}
-                        aria-label="Remove bullet"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {role.bullets.map((b, j) => {
+                  const len = bulletCharCount(b);
+                  const overflow = len > BULLET_WARN;
+                  const warn = len > BULLET_LIMIT && len <= BULLET_WARN;
+                  const trimKey = `${i}-${j}`;
+                  const isTrimming = trimming === trimKey;
+                  const handleTrimClick = async () => {
+                    if (!onTrim || isTrimming) return;
+                    setTrimming(trimKey);
+                    try {
+                      await onTrim(i, j);
+                    } finally {
+                      setTrimming((cur) => (cur === trimKey ? null : cur));
+                    }
+                  };
+                  return (
+                    <li key={j} className="group/bullet" data-overflow={overflow ? "true" : undefined}>
+                      {T(b, (v) => updateBullet(i, j, v), { placeholder: "Bullet…", as: "span", multiline: true })}
+                      {editable && (
+                        <span
+                          className={`r-bullet-count ${overflow ? "is-over" : warn ? "is-warn" : ""}`}
+                          aria-hidden="true"
+                        >
+                          {len}/{BULLET_LIMIT}
+                        </span>
+                      )}
+                      {editable && onTrim && overflow && (
+                        <button
+                          type="button"
+                          className="r-bullet-trim"
+                          onClick={handleTrimClick}
+                          disabled={isTrimming}
+                          aria-label="Trim bullet to one line"
+                          title="Trim to ≤90 characters"
+                        >
+                          {isTrimming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Scissors className="h-3 w-3" />}
+                        </button>
+                      )}
+                      {editable && (
+                        <button
+                          type="button"
+                          className="r-bullet-remove"
+                          onClick={() => removeBullet(i, j)}
+                          aria-label="Remove bullet"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
                 {editable && (
                   <li className="r-add-bullet">
                     <button type="button" onClick={() => addBullet(i)}>

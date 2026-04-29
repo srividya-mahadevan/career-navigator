@@ -2,6 +2,51 @@ import type { TailoredResume } from "./types";
 
 export const FULL_NAME = "Srividya Mahadevan";
 
+/** Max characters for a single resume bullet (single-line constraint at Calibri 11pt / 6.5in). */
+export const BULLET_LIMIT = 90;
+/** Threshold above which a bullet is flagged as visually overflowing in the preview. */
+export const BULLET_WARN = 95;
+
+/** Returns the visual character count for a bullet (trimmed). */
+export function bulletCharCount(b: string): number {
+  return (b ?? "").trim().length;
+}
+
+/** Banned generic / soft skills that waste space on a 1-page executive resume. */
+const BANNED_SKILLS = new Set([
+  "communication", "leadership", "project management", "microsoft office", "ms office",
+  "excel", "powerpoint", "word", "teamwork", "problem solving", "problem-solving",
+  "time management", "collaboration", "organization", "organisation", "presentation skills",
+  "interpersonal", "interpersonal skills", "work ethic", "attention to detail",
+  "multitasking", "adaptability",
+]);
+
+/** Skills compression: kill banned terms, dedupe, pack into ≤ 180 chars (≈ 2 lines), cap at 18 items. */
+export function compressSkills(skills: string[]): string[] {
+  const SKILLS_CHAR_LIMIT = 180;
+  const SKILLS_HARD_MAX = 18;
+  const seen = new Set<string>();
+  const filtered: string[] = [];
+  for (const raw of skills ?? []) {
+    const cleaned = cleanRequired(raw);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (BANNED_SKILLS.has(key)) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    filtered.push(cleaned);
+  }
+  // Greedy pack until comma-joined string would exceed 180 chars.
+  const packed: string[] = [];
+  for (const s of filtered) {
+    if (packed.length >= SKILLS_HARD_MAX) break;
+    const candidate = packed.length ? packed.join(", ") + ", " + s : s;
+    if (candidate.length > SKILLS_CHAR_LIMIT) break;
+    packed.push(s);
+  }
+  return packed;
+}
+
 // Strip India + major Indian cities/states from any free-text field.
 export const INDIA_TERMS = /\b(india|indian|bengaluru|bangalore|mumbai|new\s*delhi|delhi|hyderabad|chennai|kolkata|pune|gurgaon|gurugram|noida|ahmedabad|jaipur|kerala|karnataka|tamil\s*nadu|maharashtra|telangana|andhra\s*pradesh|west\s*bengal|uttar\s*pradesh|punjab|gujarat|rajasthan)\b/gi;
 
@@ -122,7 +167,7 @@ export function sanitizeResume(r: TailoredResume): TailoredResume {
       location: clean(ed.location) || undefined,
       year: clean(ed.year),
     })),
-    skills: r.skills.map((s) => cleanRequired(s)).filter(Boolean).slice(0, 18),
+    skills: compressSkills(r.skills ?? []),
     extras: extrasClean,
   };
 }

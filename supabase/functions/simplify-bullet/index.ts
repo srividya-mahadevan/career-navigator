@@ -3,12 +3,13 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const SYSTEM = `You rewrite a single resume bullet.
+const SYSTEM = `You rewrite a single resume bullet to fit on ONE line in a Word doc.
 
 HARD RULES:
-- Output exactly ONE rewritten bullet, ≤25 words.
+- Output exactly ONE rewritten bullet, ≤ 90 characters total (including spaces and punctuation), and ≤ 16 words. NEVER exceed 90 characters.
 - Lead with a strong past-tense verb (Led, Launched, Built, Drove, Grew, Reduced, Shipped, Designed, Delivered, Scaled, Owned, Negotiated, Closed, Saved, Cut, Tripled, Doubled, Secured, Won, Authored, Architected, Spearheaded, Established, Optimized).
-- Outcome-led: keep or add a quantified result if present.
+- METRICS ARE NON-NEGOTIABLE: every quantified token ($, %, timeframe, team size, named tool/product) in the original MUST survive. Cut adjectives, articles, and connective phrases instead. Drop "the", "a", "an"; use "&" for "and" where natural.
+- TRIM MODE: when the original is over-cap, ruthlessly compress. NEVER invent new metrics, products, or facts.
 - Plain English. Banned jargon: synergy, leverage, holistic, ideate, paradigm, robust, seamless, mission-critical, best-in-class, thought leader, drive value, north star, stakeholder alignment.
 - No bullet glyph, no quotes, no preface. Return ONLY the rewritten sentence text.`;
 
@@ -38,10 +39,10 @@ Deno.serve(async (req) => {
 JOB DESCRIPTION (for relevance only, do not invent facts):
 ${(jobDescription ?? "").slice(0, 1500)}
 
-ORIGINAL BULLET:
+ORIGINAL BULLET (${bullet.length} chars):
 ${bullet}
 
-Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics.`;
+Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics. Output MUST be ≤ 90 characters.`;
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
