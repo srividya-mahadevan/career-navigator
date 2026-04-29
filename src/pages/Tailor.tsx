@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } fr
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import {
   Loader2, Wand2, ExternalLink, Check, X, Save, FileText, FileDown,
-  RefreshCw, Sparkles, Building2, MapPin, Globe, Clock, ChevronDown, History, AlertCircle, CheckCircle2,
+  RefreshCw, Sparkles, Building2, MapPin, Globe, ChevronDown, History,
+  AlertCircle, CheckCircle2, MoreHorizontal, PanelRightOpen, PanelRightClose,
+  Inbox, Undo2,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import type { Job, Suggestion, TailoredResume } from "@/lib/types";
@@ -26,6 +28,11 @@ import AtsPlainText from "@/components/AtsPlainText";
 import CoverageProgress from "@/components/CoverageProgress";
 import { compareToResume } from "@/lib/jdAnalysis";
 import { applySuggestionToResume, isAutoResolved } from "@/lib/applySuggestion";
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
 interface PrevTailored {
   id: string;
@@ -72,6 +79,8 @@ const formatWorkType = (wt?: string | null) => {
   return wt;
 };
 
+type Filter = "all" | "Critical" | "Strategic" | "Refinement" | "resolved";
+
 export default function Tailor() {
   const params = useParams<{ jobId: string }>();
   const navigate = useNavigate();
@@ -91,7 +100,8 @@ export default function Tailor() {
   const [talkingPoints, setTalkingPoints] = useState<TalkingPoints | null>(null);
   const [atsView, setAtsView] = useState(false);
   const [appliedInstructions, setAppliedInstructions] = useState<string>("");
-  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
   const docRef = useRef<HTMLDivElement>(null);
 
   const loadPrevious = useCallback(async (id: string) => {
@@ -108,27 +118,21 @@ export default function Tailor() {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      // Resolve which job to show: use :jobId if present, else latest scraped.
       let j: Job | null = null;
       if (params.jobId) {
         const { data } = await supabase.from("jobs").select("*").eq("id", params.jobId).maybeSingle();
         j = (data as Job | null) ?? null;
       } else {
         const { data } = await supabase
-          .from("jobs")
-          .select("*")
-          .order("first_seen_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
+          .from("jobs").select("*")
+          .order("first_seen_at", { ascending: false }).limit(1).maybeSingle();
         j = (data as Job | null) ?? null;
       }
       const { data: s } = await supabase.from("settings").select("base_resume").eq("id", 1).maybeSingle();
       if (cancelled) return;
       setJob(j);
       setBaseResume(s?.base_resume ?? "");
-      // Reset per-job state
       setSuggestions([]);
-      setShowAllSuggestions(false);
       setResume(null);
       setDecisions({});
       setEdited({});
@@ -137,6 +141,7 @@ export default function Tailor() {
       setTalkingPoints(null);
       setAppliedInstructions("");
       setAtsView(false);
+      setFilter("all");
       if (j) await loadPrevious(j.id);
       setLoading(false);
     })();
@@ -151,17 +156,11 @@ export default function Tailor() {
     }
     setGenerating(true);
     try {
-      // Compute red gaps + simplicity flags from the CURRENT resume (if any) so the
-      // AI can re-prioritize. On first generate, both will be empty and the AI does a normal pass.
       const redGaps = resume && job.description
         ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
         : [];
       const simplicityFlags = resume ? computeFlags(resume) : [];
-      // Compute a match-grade hint from the current resume so the AI can switch
-      // between Heavy Structural Changes (low grade) and High-Level Polishing (A/A+).
-      const matchGradeHint = resume && job.description
-        ? quickGrade(job.description, resume)
-        : undefined;
+      const matchGradeHint = resume && job.description ? quickGrade(job.description, resume) : undefined;
       const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
         body: {
@@ -195,8 +194,7 @@ export default function Tailor() {
       if (result.warning) toast.warning(result.warning);
       else toast.success(`Tailored resume ready${result.provider ? ` (${result.provider})` : ""}`);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Generation failed";
-      toast.error(msg);
+      toast.error(e instanceof Error ? e.message : "Generation failed");
     } finally {
       setGenerating(false);
     }
@@ -285,7 +283,6 @@ export default function Tailor() {
     }
   };
 
-  // Auto-resolved = original_text no longer present in resume.
   const autoResolvedIds = useMemo(() => {
     if (!resume) return new Set<string>();
     const ids = new Set<string>();
@@ -296,8 +293,6 @@ export default function Tailor() {
     });
     return ids;
   }, [suggestions, decisions, resume]);
-
-  const [resolvedOpen, setResolvedOpen] = useState(false);
 
   if (loading) {
     return (
@@ -327,70 +322,91 @@ export default function Tailor() {
 
   const activeSuggestions = suggestions.filter((s) => !isResolved(s.id));
   const resolvedSuggestions = suggestions.filter((s) => isResolved(s.id));
-  const pendingCount = activeSuggestions.length;
+  const counts = {
+    Critical: activeSuggestions.filter((s) => s.category === "Critical").length,
+    Strategic: activeSuggestions.filter((s) => s.category === "Strategic").length,
+    Refinement: activeSuggestions.filter((s) => s.category === "Refinement").length,
+  };
+
+  const filtered =
+    filter === "all" ? activeSuggestions
+    : filter === "resolved" ? resolvedSuggestions
+    : activeSuggestions.filter((s) => (s.category ?? "Refinement") === filter);
 
   const handleAccept = (s: Suggestion) => {
     setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
-    if (resume) {
-      const next = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
-      setResume(sanitizeResume(next));
-    }
+    if (resume) setResume(sanitizeResume(applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text)));
   };
-
-  const handleReject = (s: Suggestion) => {
-    setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
-  };
-
-  const handleUndo = (s: Suggestion) => {
-    setDecisions((d) => ({ ...d, [s.id]: "pending" }));
-  };
+  const handleReject = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
+  const handleUndo = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "pending" }));
 
   const workTypeLabel = formatWorkType(job.work_type);
   const isRemoteNA = job.scope === "remote_na";
   const description = job.description ?? "";
-  const showReadMore = description.length > 360;
+
+  const scoreSheet = resume && (
+    <div className="space-y-5 p-5 overflow-y-auto h-full">
+      <CoverageProgress resume={resume} jobDescription={description} onExport={exportDocx} />
+      <MatchGrade resume={resume} jobDescription={description} />
+      <KeywordGap jobDescription={description} resume={resume} baseResume={baseResume} />
+      <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
+    </div>
+  );
 
   return (
-    <div className="flex-1 overflow-auto bg-background">
-      {/* Header */}
-      <header className="border-b border-border bg-background sticky top-0 z-10">
-        <div className="px-8 py-4 flex items-start justify-between gap-4 flex-wrap">
+    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-background">
+      {/* === Header === */}
+      <header className="border-b border-border bg-background/95 backdrop-blur-sm shrink-0">
+        <div className="px-6 lg:px-10 py-4 flex items-center justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex-1">
             <nav className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <button onClick={() => navigate("/")} className="hover:text-foreground transition-colors">
-                Job Feed
-              </button>
+              <button onClick={() => navigate("/")} className="hover:text-foreground transition-colors">Job Feed</button>
               <span>›</span>
               <span className="text-foreground font-medium truncate">{job.title}</span>
-              {job.company && (
-                <>
-                  <span>—</span>
-                  <span className="truncate">{job.company}</span>
-                </>
-              )}
             </nav>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground mt-1.5">{job.title}</h1>
+            <h1 className="font-display text-[26px] font-semibold tracking-tight text-foreground mt-1 leading-tight">
+              {job.title}
+            </h1>
             <div className="flex items-center gap-3 mt-1 flex-wrap text-sm">
               <span className="text-muted-foreground">{job.company}</span>
-              {pendingCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 text-xs font-medium">
-                  <Clock className="h-3 w-3" />
-                  {pendingCount} suggestion{pendingCount === 1 ? "" : "s"} pending
+              {activeSuggestions.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 text-warning px-2.5 py-0.5 text-[11px] font-medium border border-warning/20">
+                  <Inbox className="h-3 w-3" /> {activeSuggestions.length} pending
                 </span>
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button variant="outline" size="sm" onClick={save} disabled={!resume} className="gap-1.5">
-              <Save className="h-4 w-4" /> Save
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => window.print()} disabled={!resume} className="gap-1.5">
-              <FileText className="h-4 w-4" /> PDF
-            </Button>
-            <Button variant="outline" size="sm" onClick={exportDocx} disabled={!resume} className="gap-1.5">
-              <FileDown className="h-4 w-4" /> DOCX
-            </Button>
-            <Button size="sm" onClick={generate} disabled={generating} className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
+          <div className="flex items-center gap-2">
+            {/* Right pane toggle (visible < xl) */}
+            <Sheet open={scoreSheetOpen} onOpenChange={setScoreSheetOpen}>
+              <SheetTrigger asChild>
+                <Button variant="outline" size="sm" className="xl:hidden gap-1.5" disabled={!resume}>
+                  <PanelRightOpen className="h-4 w-4" /> Score
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="right" className="w-full sm:max-w-md p-0">
+                {scoreSheet}
+              </SheetContent>
+            </Sheet>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-1.5" disabled={!resume}>
+                  <MoreHorizontal className="h-4 w-4" /> Export
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={save}><Save className="h-4 w-4 mr-2" /> Save version</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => window.print()}><FileText className="h-4 w-4 mr-2" /> PDF</DropdownMenuItem>
+                <DropdownMenuItem onClick={exportDocx}><FileDown className="h-4 w-4 mr-2" /> DOCX</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <a href={job.url} target="_blank" rel="noreferrer">
+                    <ExternalLink className="h-4 w-4 mr-2" /> Open job
+                  </a>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button size="sm" onClick={generate} disabled={generating} className="gap-1.5">
               {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               {resume ? "Regenerate" : "Generate"}
             </Button>
@@ -398,471 +414,442 @@ export default function Tailor() {
         </div>
       </header>
 
-      <div className="p-8 space-y-6">
-        {/* Two-column workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Job Description */}
-          <Card className="rounded-xl">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-foreground">Job Description</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">Source: LinkedIn</p>
-                </div>
-                <Button asChild variant="outline" size="sm" className="gap-1.5 h-8">
-                  <a href={job.url} target="_blank" rel="noreferrer">
-                    <ExternalLink className="h-3.5 w-3.5" /> Open
-                  </a>
-                </Button>
-              </div>
-              <div className="flex items-center gap-x-4 gap-y-2 flex-wrap text-xs text-muted-foreground mt-3">
-                {job.company && (
-                  <span className="inline-flex items-center gap-1">
-                    <Building2 className="h-3.5 w-3.5" /> {job.company}
-                  </span>
-                )}
-                {job.location && (
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" /> {job.location}
-                  </span>
-                )}
-                {workTypeLabel && (
-                  <span className="inline-flex items-center rounded-full bg-pink-50 text-pink-700 border border-pink-200 px-2 py-0.5 text-[11px] font-medium">
-                    {workTypeLabel}
-                  </span>
-                )}
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border",
-                    isRemoteNA
-                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                      : "bg-amber-50 text-amber-700 border-amber-200",
-                  )}
-                >
-                  <Globe className="h-3 w-3" />
-                  {isRemoteNA ? "Remote NA" : "Local GTA"}
-                </span>
-              </div>
-              {job.status === "new" && (
-                <div className="mt-2">
-                  <span className="inline-flex items-center rounded-full bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 text-[11px] font-medium">
-                    New
-                  </span>
-                </div>
-              )}
-            </CardHeader>
-            <CardContent>
-              <div
-                className={cn(
-                  "text-sm whitespace-pre-wrap text-muted-foreground leading-relaxed",
-                  !descExpanded && showReadMore && "line-clamp-6",
-                )}
-              >
-                {description || "No description available."}
-              </div>
-              {showReadMore && (
-                <button
-                  type="button"
-                  onClick={() => setDescExpanded((v) => !v)}
-                  className="mt-2 text-sm text-blue-600 hover:text-blue-700 font-medium inline-flex items-center gap-1"
-                >
-                  <ChevronDown className={cn("h-4 w-4 transition-transform", descExpanded && "rotate-180")} />
-                  {descExpanded ? "Show less" : "Read more"}
-                </button>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* AI Suggestions */}
-          <div className="space-y-4">
-            {appliedInstructions && (
-              <div className="rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs text-blue-900 flex items-start gap-2 sticky top-[88px] z-[5] no-print">
-                <Sparkles className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-600" />
-                <div>
-                  <span className="font-semibold">Lens used: </span>
-                  <span>{appliedInstructions}</span>
-                </div>
-              </div>
-            )}
-            <Card className="rounded-xl">
-              <CardHeader className="pb-3">
-                <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-blue-600" />
-                  Specific Instructions for this Version
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Optional — passed to the AI as a top-priority constraint.
-                </p>
-              </CardHeader>
-              <CardContent>
-                <Textarea
-                  value={instructions}
-                  onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="e.g. Focus on RAG experience and B2B SaaS GTM launches"
-                  rows={3}
-                  className="resize-none text-sm"
-                />
-              </CardContent>
-            </Card>
-
-            <Card className="rounded-xl">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-base font-semibold text-foreground inline-flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-blue-600" />
-                  AI Suggestions
-                </h2>
-                {suggestions.length > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 text-xs font-medium">
-                    {pendingCount} pending
-                  </span>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {suggestions.length === 0 ? (
-                <div className="text-center py-8">
-                  <Wand2 className="h-9 w-9 text-muted-foreground mx-auto mb-3" />
-                  <h3 className="font-semibold mb-1">Ready to tailor</h3>
-                  <p className="text-sm text-muted-foreground mb-4">
-                    {baseResume.trim()
-                      ? "Generate AI suggestions to align your resume with this role."
-                      : "Add your master resume in Settings first."}
-                  </p>
-                  {baseResume.trim() ? (
-                    <Button onClick={generate} disabled={generating} className="bg-blue-600 hover:bg-blue-700 text-white">
-                      {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
-                      Generate Tailored Resume
-                    </Button>
-                  ) : (
-                    <Button asChild variant="outline">
-                      <Link to="/settings"><FileText className="h-4 w-4 mr-2" /> Edit master resume</Link>
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                (() => {
-                  const CATS: Array<"Critical" | "Strategic" | "Refinement"> = ["Critical", "Strategic", "Refinement"];
-                  const catStyle: Record<string, { dot: string; pill: string; label: string }> = {
-                    Critical:   { dot: "bg-red-500",   pill: "bg-red-50 text-red-700 border-red-200",       label: "text-red-700" },
-                    Strategic:  { dot: "bg-blue-500",  pill: "bg-blue-50 text-blue-700 border-blue-200",    label: "text-blue-700" },
-                    Refinement: { dot: "bg-slate-400", pill: "bg-slate-50 text-slate-700 border-slate-200", label: "text-slate-700" },
-                  };
-                  const typeStyle: Record<string, string> = {
-                    "Keyword Gap":          "bg-amber-50 text-amber-800 border-amber-200",
-                    "Messaging Simplicity": "bg-violet-50 text-violet-800 border-violet-200",
-                    "Executive Impact":     "bg-emerald-50 text-emerald-800 border-emerald-200",
-                    "Narrative Pivot":      "bg-indigo-50 text-indigo-800 border-indigo-200",
-                  };
-                  const grouped: Record<string, Suggestion[]> = { Critical: [], Strategic: [], Refinement: [] };
-                  activeSuggestions.forEach((s) => {
-                    const c = (s.category && grouped[s.category]) ? s.category : "Refinement";
-                    grouped[c].push(s);
-                  });
-                  // Ordered list (Critical → Strategic → Refinement)
-                  const ordered = CATS.flatMap((c) => grouped[c].map((s) => ({ s, c })));
-                  const COLLAPSED = 6;
-                  const isLong = ordered.length > COLLAPSED;
-                  const visible = isLong && !showAllSuggestions ? ordered.slice(0, COLLAPSED) : ordered;
-                  // Re-group the visible slice for rendering with section headers
-                  const visibleByCat: Record<string, Array<{ s: Suggestion; c: string }>> = { Critical: [], Strategic: [], Refinement: [] };
-                  visible.forEach((x) => visibleByCat[x.c].push(x));
-
-                  return (
-                    <>
-                      <div
-                        className={cn(
-                          "space-y-4 pr-1",
-                          isLong && showAllSuggestions && "max-h-[640px] overflow-y-auto",
-                        )}
-                      >
-                        {CATS.map((cat) => {
-                          const items = visibleByCat[cat];
-                          if (!items.length) return null;
-                          const totalInCat = grouped[cat].length;
-                          const cs = catStyle[cat];
-                          return (
-                            <div key={cat} className="space-y-2">
-                              <div className="flex items-center gap-2">
-                                <span className={cn("h-1.5 w-1.5 rounded-full", cs.dot)} />
-                                <span className={cn("text-[10px] font-semibold tracking-widest uppercase", cs.label)}>
-                                  {cat}
-                                </span>
-                                <span className={cn("text-[10px] rounded-full border px-1.5 py-0.5 font-medium", cs.pill)}>
-                                  {totalInCat}
-                                </span>
-                              </div>
-                              {items.map(({ s }) => {
-                                const state = decisions[s.id] ?? "pending";
-                                return (
-                                  <div
-                                    key={s.id}
-                                    className={cn(
-                                      "rounded-lg border bg-card p-3 transition-colors",
-                                      state === "rejected" && "opacity-60",
-                                    )}
-                                  >
-                                    <div className="flex items-center justify-between gap-2 mb-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <span className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase truncate">
-                                          {s.section}
-                                        </span>
-                                        {s.type && (
-                                          <span className={cn("text-[10px] rounded-full border px-1.5 py-0.5 font-medium whitespace-nowrap", typeStyle[s.type] ?? "bg-slate-50 text-slate-700 border-slate-200")}>
-                                            {s.type}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleAccept(s)}
-                                          className={cn(
-                                            "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
-                                            state === "accepted"
-                                              ? "bg-green-600 border-green-600 text-white"
-                                              : "border-green-200 text-green-600 hover:bg-green-50",
-                                          )}
-                                          aria-label="Accept suggestion"
-                                        >
-                                          <Check className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleReject(s)}
-                                          className={cn(
-                                            "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
-                                            state === "rejected"
-                                              ? "bg-red-600 border-red-600 text-white"
-                                              : "border-red-200 text-red-600 hover:bg-red-50",
-                                          )}
-                                          aria-label="Reject suggestion"
-                                        >
-                                          <X className="h-3.5 w-3.5" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                    <div className="rounded-md bg-red-50 text-red-900/80 px-3 py-2 text-sm line-through whitespace-pre-wrap mb-2">
-                                      {s.original_text}
-                                    </div>
-                                    <div
-                                      contentEditable
-                                      suppressContentEditableWarning
-                                      onBlur={(e) => {
-                                        const next = e.currentTarget.innerText.trim();
-                                        setEdited((m) => ({ ...m, [s.id]: next }));
-                                      }}
-                                      className="rounded-md bg-green-50 text-green-900 px-3 py-2 text-sm whitespace-pre-wrap outline-none focus:ring-2 focus:ring-green-300"
-                                    >
-                                      {edited[s.id] ?? s.new_text}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {isLong && (
-                        <div className="pt-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full"
-                            onClick={() => setShowAllSuggestions((v) => !v)}
-                          >
-                            {showAllSuggestions ? "Show less" : `Show all (${ordered.length})`}
-                          </Button>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()
-              )}
-
-              {resolvedSuggestions.length > 0 && (
-                <div className="pt-3 border-t border-border mt-3">
-                  <button
-                    type="button"
-                    onClick={() => setResolvedOpen((v) => !v)}
-                    className="w-full flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      Resolved ({resolvedSuggestions.length})
-                    </span>
-                    <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", resolvedOpen && "rotate-180")} />
-                  </button>
-                  {resolvedOpen && (
-                    <ul className="mt-2 space-y-1.5">
-                      {resolvedSuggestions.map((s) => {
-                        const reason =
-                          decisions[s.id] === "accepted"
-                            ? "Accepted"
-                            : decisions[s.id] === "rejected"
-                              ? "Rejected"
-                              : "Auto-resolved";
-                        const canUndo = decisions[s.id] === "accepted" || decisions[s.id] === "rejected";
-                        return (
-                          <li key={s.id} className="flex items-center justify-between gap-2 text-xs rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
-                            <span className="truncate text-muted-foreground">
-                              <span className="font-medium text-foreground">{s.section}</span>
-                              {s.type ? ` · ${s.type}` : ""}
-                              <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700">{reason}</span>
-                            </span>
-                            {canUndo && (
-                              <button
-                                type="button"
-                                onClick={() => handleUndo(s)}
-                                className="text-[11px] font-medium text-blue-600 hover:text-blue-700 shrink-0"
-                              >
-                                Undo
-                              </button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </CardContent>
-            </Card>
-          </div>
+      {/* === Workspace === */}
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {/* Mobile / tablet fallback (<lg): single scroll */}
+        <div className="lg:hidden h-full overflow-y-auto p-4 space-y-4">
+          <JobPanel job={job} description={description} workTypeLabel={workTypeLabel} isRemoteNA={isRemoteNA} descExpanded={descExpanded} setDescExpanded={setDescExpanded} />
+          <InstructionsPanel value={instructions} onChange={setInstructions} applied={appliedInstructions} />
+          <InboxPanel
+            suggestions={suggestions}
+            filtered={filtered}
+            counts={counts}
+            resolvedCount={resolvedSuggestions.length}
+            filter={filter} setFilter={setFilter}
+            decisions={decisions} edited={edited} setEdited={setEdited}
+            onAccept={handleAccept} onReject={handleReject} onUndo={handleUndo}
+            onGenerate={generate} generating={generating} hasResume={!!resume} hasBase={!!baseResume.trim()}
+          />
+          {resume && (
+            <ResumePanel
+              resume={resume} setResume={setResume} atsView={atsView} setAtsView={setAtsView}
+              docRef={docRef} contentHeight={contentHeight} fitsPage={fitsPage} overflowLines={overflowLines} overflowPx={overflowPx}
+            />
+          )}
+          {resume && scoreSheet}
+          {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
+          {previous.length > 0 && (
+            <VersionsPanel previous={previous} versionsOpen={versionsOpen} setVersionsOpen={setVersionsOpen} />
+          )}
         </div>
 
-        {/* Coverage Progress + Executive Export */}
-        {resume && (
-          <CoverageProgress
-            resume={resume}
-            jobDescription={job.description ?? ""}
-            onExport={exportDocx}
-          />
-        )}
-
-        {/* Match Grade */}
-        {resume && (
-          <MatchGrade resume={resume} jobDescription={job.description ?? ""} />
-        )}
-
-        {/* Resume Preview */}
-        {resume && (
-          <Card className="rounded-xl">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <h2 className="text-base font-semibold text-foreground">Resume Preview</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {atsView
-                      ? "ATS plain-text view — what parsers actually read."
-                      : "Click any text to edit inline · Changes auto-sanitize name and location"}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3 flex-wrap">
-                  <div className="flex items-center gap-2 no-print">
-                    <Switch id="ats-view" checked={atsView} onCheckedChange={setAtsView} />
-                    <Label htmlFor="ats-view" className="text-xs font-medium cursor-pointer">ATS View</Label>
-                  </div>
-                  {!atsView && (
-                    <span className="page-fit-badge">
-                      {fitsPage ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 text-green-700 border border-green-200 px-2.5 py-1 text-xs font-medium">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Fits one page
-                        </span>
-                      ) : contentHeight === 0 ? null : (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-2.5 py-1 text-xs font-medium">
-                          <AlertCircle className="h-3.5 w-3.5" /> Exceeds one page (~{overflowLines} line{overflowLines === 1 ? "" : "s"})
-                        </span>
-                      )}
-                    </span>
+        {/* Desktop: 3 resizable panes */}
+        <div className="hidden lg:block h-full">
+          <ResizablePanelGroup direction="horizontal" autoSaveId="tailor-workspace">
+            {/* LEFT */}
+            <ResizablePanel defaultSize={28} minSize={22} maxSize={40}>
+              <div className="h-full overflow-y-auto border-r border-border bg-secondary/30">
+                <div className="p-5 space-y-5">
+                  <JobPanel job={job} description={description} workTypeLabel={workTypeLabel} isRemoteNA={isRemoteNA} descExpanded={descExpanded} setDescExpanded={setDescExpanded} />
+                  <InstructionsPanel value={instructions} onChange={setInstructions} applied={appliedInstructions} />
+                  <InboxPanel
+                    suggestions={suggestions}
+                    filtered={filtered}
+                    counts={counts}
+                    resolvedCount={resolvedSuggestions.length}
+                    filter={filter} setFilter={setFilter}
+                    decisions={decisions} edited={edited} setEdited={setEdited}
+                    onAccept={handleAccept} onReject={handleReject} onUndo={handleUndo}
+                    onGenerate={generate} generating={generating} hasResume={!!resume} hasBase={!!baseResume.trim()}
+                  />
+                  {previous.length > 0 && (
+                    <VersionsPanel previous={previous} versionsOpen={versionsOpen} setVersionsOpen={setVersionsOpen} />
                   )}
                 </div>
               </div>
-            </CardHeader>
-            <CardContent>
-              {atsView ? (
-                <AtsPlainText resume={resume} />
-              ) : (
-                <div className="flex justify-center bg-slate-100 p-8 rounded-lg overflow-auto">
-                  <div
-                    className="relative bg-white shadow-[0_4px_24px_rgba(0,0,0,0.08)] border border-slate-200"
-                    style={{
-                      width: `${8.5 * 96}px`,
-                      minHeight: `${PAGE_HEIGHT_PX}px`,
-                      padding: `${0.35 * 96}px`,
-                    }}
-                  >
-                    <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
-                    <div
-                      className="page-break-indicator pointer-events-none absolute left-0 right-0"
-                      style={{
-                        top: `${PAGE_HEIGHT_PX}px`,
-                        borderTop: "2px dashed hsl(var(--destructive))",
-                      }}
-                    >
-                      {overflowPx > 0 && (
-                        <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
-                          Page 2 →
-                        </div>
-                      )}
-                    </div>
+            </ResizablePanel>
+
+            <ResizableHandle />
+
+            {/* CENTER */}
+            <ResizablePanel defaultSize={44} minSize={32}>
+              <div className="h-full overflow-y-auto">
+                {resume ? (
+                  <ResumePanel
+                    resume={resume} setResume={setResume} atsView={atsView} setAtsView={setAtsView}
+                    docRef={docRef} contentHeight={contentHeight} fitsPage={fitsPage} overflowLines={overflowLines} overflowPx={overflowPx}
+                  />
+                ) : (
+                  <EmptyResume onGenerate={generate} generating={generating} hasBase={!!baseResume.trim()} />
+                )}
+                {talkingPoints && (
+                  <div className="px-6 pb-6">
+                    <InterviewCheatSheet points={talkingPoints} />
                   </div>
+                )}
+              </div>
+            </ResizablePanel>
+
+            <ResizableHandle />
+
+            {/* RIGHT */}
+            <ResizablePanel defaultSize={28} minSize={22} maxSize={40} className="hidden xl:block">
+              <div className="h-full overflow-y-auto border-l border-border bg-secondary/30">
+                {resume ? scoreSheet : (
+                  <div className="p-8 text-center text-sm text-muted-foreground">
+                    Generate a tailored resume to see your scorecard.
+                  </div>
+                )}
+              </div>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================ Sub-components ============================================================ */
+
+function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between mb-3">
+      <h3 className="font-display text-[15px] font-semibold tracking-tight text-foreground">{children}</h3>
+      {action}
+    </div>
+  );
+}
+
+function JobPanel({
+  job, description, workTypeLabel, isRemoteNA, descExpanded, setDescExpanded,
+}: {
+  job: Job; description: string; workTypeLabel: string | null; isRemoteNA: boolean;
+  descExpanded: boolean; setDescExpanded: (b: boolean | ((v: boolean) => boolean)) => void;
+}) {
+  const showReadMore = description.length > 280;
+  return (
+    <section>
+      <SectionTitle>
+        Role
+      </SectionTitle>
+      <div className="space-y-2">
+        <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-xs text-muted-foreground">
+          {job.company && <span className="inline-flex items-center gap-1"><Building2 className="h-3 w-3" /> {job.company}</span>}
+          {job.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {job.location}</span>}
+          {workTypeLabel && (
+            <span className="inline-flex items-center rounded-full bg-accent text-accent-foreground border border-border px-2 py-0.5 text-[10px] font-medium">
+              {workTypeLabel}
+            </span>
+          )}
+          <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border",
+            isRemoteNA ? "bg-primary-soft text-primary border-primary/20" : "bg-warning/10 text-warning border-warning/20")}>
+            <Globe className="h-3 w-3" /> {isRemoteNA ? "Remote NA" : "Local GTA"}
+          </span>
+        </div>
+        <div className={cn("text-[13px] leading-relaxed text-muted-foreground whitespace-pre-wrap", !descExpanded && showReadMore && "line-clamp-5")}>
+          {description || "No description available."}
+        </div>
+        {showReadMore && (
+          <button type="button" onClick={() => setDescExpanded((v) => !v)}
+            className="text-xs text-primary hover:underline inline-flex items-center gap-1">
+            <ChevronDown className={cn("h-3 w-3 transition-transform", descExpanded && "rotate-180")} />
+            {descExpanded ? "Show less" : "Read more"}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function InstructionsPanel({
+  value, onChange, applied,
+}: { value: string; onChange: (v: string) => void; applied: string }) {
+  return (
+    <section>
+      <SectionTitle>Lens</SectionTitle>
+      {applied && (
+        <div className="mb-2 rounded-md border border-primary/20 bg-primary-soft px-2.5 py-1.5 text-[11px] text-primary">
+          <span className="font-semibold">Active: </span>{applied}
+        </div>
+      )}
+      <Textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="e.g. Focus on RAG and B2B SaaS GTM launches"
+        rows={2}
+        className="resize-none text-[13px] bg-card"
+      />
+    </section>
+  );
+}
+
+function InboxPanel({
+  suggestions, filtered, counts, resolvedCount,
+  filter, setFilter, decisions, edited, setEdited,
+  onAccept, onReject, onUndo, onGenerate, generating, hasResume, hasBase,
+}: {
+  suggestions: Suggestion[]; filtered: Suggestion[];
+  counts: { Critical: number; Strategic: number; Refinement: number }; resolvedCount: number;
+  filter: Filter; setFilter: (f: Filter) => void;
+  decisions: Record<string, string>; edited: Record<string, string>;
+  setEdited: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  onAccept: (s: Suggestion) => void; onReject: (s: Suggestion) => void; onUndo: (s: Suggestion) => void;
+  onGenerate: () => void; generating: boolean; hasResume: boolean; hasBase: boolean;
+}) {
+  if (suggestions.length === 0) {
+    return (
+      <section>
+        <SectionTitle>Suggestions</SectionTitle>
+        <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center">
+          <Wand2 className="h-7 w-7 text-muted-foreground mx-auto mb-2" />
+          <p className="text-xs text-muted-foreground mb-3">
+            {hasBase ? "Generate AI suggestions to align your resume." : "Add your master resume in Settings first."}
+          </p>
+          {hasBase ? (
+            <Button size="sm" onClick={onGenerate} disabled={generating}>
+              {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Wand2 className="h-3.5 w-3.5 mr-1" />}
+              Generate
+            </Button>
+          ) : (
+            <Button size="sm" variant="outline" asChild><Link to="/settings">Open Settings</Link></Button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  const tabs: Array<{ key: Filter; label: string; count: number }> = [
+    { key: "all", label: "All", count: counts.Critical + counts.Strategic + counts.Refinement },
+    { key: "Critical", label: "Critical", count: counts.Critical },
+    { key: "Strategic", label: "Strategic", count: counts.Strategic },
+    { key: "Refinement", label: "Refine", count: counts.Refinement },
+    { key: "resolved", label: "Resolved", count: resolvedCount },
+  ];
+
+  const catDot: Record<string, string> = {
+    Critical: "bg-destructive", Strategic: "bg-primary", Refinement: "bg-muted-foreground/40",
+  };
+
+  return (
+    <section>
+      <SectionTitle action={
+        <span className="text-[11px] text-muted-foreground">{suggestions.length} total</span>
+      }>
+        Suggestions
+      </SectionTitle>
+      {/* Filter bar */}
+      <div className="flex items-center gap-1 mb-3 flex-wrap">
+        {tabs.map((t) => (
+          <button key={t.key} type="button" onClick={() => setFilter(t.key)}
+            className={cn(
+              "text-[11px] px-2.5 py-1 rounded-full border transition-colors inline-flex items-center gap-1.5",
+              filter === t.key
+                ? "bg-foreground text-background border-foreground"
+                : "bg-card text-muted-foreground border-border hover:text-foreground",
+            )}>
+            {t.label}
+            {t.count > 0 && (
+              <span className={cn("rounded-full px-1 text-[10px] font-mono",
+                filter === t.key ? "bg-background/20" : "bg-muted text-muted-foreground")}>
+                {t.count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="text-xs text-muted-foreground italic px-1">No items in this view.</div>
+      ) : (
+        <ul className="divide-y divide-border rounded-lg border border-border bg-card overflow-hidden">
+          {filtered.map((s) => {
+            const state = decisions[s.id] ?? "pending";
+            const isResolvedRow = filter === "resolved";
+            return (
+              <li key={s.id} className={cn("p-3 transition-colors", state === "rejected" && "opacity-60")}>
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", catDot[s.category ?? "Refinement"])} />
+                  <span className="text-[10px] font-semibold tracking-widest text-muted-foreground uppercase truncate">
+                    {s.section}
+                  </span>
+                  {s.type && (
+                    <span className="text-[10px] rounded-full border border-border bg-secondary px-1.5 py-0.5 font-medium text-muted-foreground whitespace-nowrap">
+                      {s.type}
+                    </span>
+                  )}
+                  {isResolvedRow && (
+                    <span className="ml-auto text-[10px] uppercase tracking-wider text-success">
+                      {state === "accepted" ? "Accepted" : state === "rejected" ? "Rejected" : "Auto"}
+                    </span>
+                  )}
+                </div>
+                {s.original_text && (
+                  <div className="text-[12px] line-through text-destructive/70 mb-1.5 leading-snug">
+                    {s.original_text}
+                  </div>
+                )}
+                <div
+                  contentEditable={!isResolvedRow}
+                  suppressContentEditableWarning
+                  onBlur={(e) => {
+                    const next = e.currentTarget.innerText.trim();
+                    setEdited((m) => ({ ...m, [s.id]: next }));
+                  }}
+                  className={cn(
+                    "text-[12px] text-foreground bg-success/5 border border-success/20 rounded px-2 py-1.5 leading-snug whitespace-pre-wrap outline-none",
+                    !isResolvedRow && "focus:ring-2 focus:ring-success/40",
+                  )}
+                >
+                  {edited[s.id] ?? s.new_text}
+                </div>
+                {!isResolvedRow ? (
+                  <div className="flex items-center gap-2 mt-2">
+                    <Button size="sm" className="h-7 px-2.5 gap-1 bg-success hover:bg-success/90 text-success-foreground"
+                      onClick={() => onAccept(s)}>
+                      <Check className="h-3 w-3" /> Apply
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-destructive"
+                      onClick={() => onReject(s)}>
+                      <X className="h-3 w-3" /> Dismiss
+                    </Button>
+                  </div>
+                ) : (
+                  (state === "accepted" || state === "rejected") && (
+                    <div className="flex items-center mt-2">
+                      <Button size="sm" variant="ghost" className="h-7 px-2 gap-1 text-muted-foreground hover:text-foreground"
+                        onClick={() => onUndo(s)}>
+                        <Undo2 className="h-3 w-3" /> Undo
+                      </Button>
+                    </div>
+                  )
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ResumePanel({
+  resume, setResume, atsView, setAtsView,
+  docRef, contentHeight, fitsPage, overflowLines, overflowPx,
+}: {
+  resume: TailoredResume; setResume: (r: TailoredResume) => void;
+  atsView: boolean; setAtsView: (b: boolean) => void;
+  docRef: React.RefObject<HTMLDivElement>;
+  contentHeight: number; fitsPage: boolean; overflowLines: number; overflowPx: number;
+}) {
+  return (
+    <div className="p-6">
+      {/* In-pane toolbar */}
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+        <h3 className="font-display text-[15px] font-semibold tracking-tight">Live Resume</h3>
+        <div className="flex items-center gap-3">
+          {!atsView && (
+            <span className="page-fit-badge">
+              {fitsPage ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 text-success border border-success/20 px-2 py-0.5 text-[11px] font-medium">
+                  <CheckCircle2 className="h-3 w-3" /> Fits one page
+                </span>
+              ) : contentHeight === 0 ? null : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 text-destructive border border-destructive/20 px-2 py-0.5 text-[11px] font-medium">
+                  <AlertCircle className="h-3 w-3" /> +{overflowLines} line{overflowLines === 1 ? "" : "s"}
+                </span>
+              )}
+            </span>
+          )}
+          <div className="flex items-center gap-2 no-print">
+            <Switch id="ats-view" checked={atsView} onCheckedChange={setAtsView} />
+            <Label htmlFor="ats-view" className="text-xs font-medium cursor-pointer">ATS View</Label>
+          </div>
+        </div>
+      </div>
+
+      {atsView ? (
+        <AtsPlainText resume={resume} />
+      ) : (
+        <div className="flex justify-center bg-secondary/40 p-6 rounded-lg overflow-auto">
+          <div
+            className="relative bg-white shadow-[0_8px_30px_rgba(15,30,60,0.08)] border border-border"
+            style={{ width: `${8.5 * 96}px`, minHeight: `${PAGE_HEIGHT_PX}px`, padding: `${0.35 * 96}px` }}
+          >
+            <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+            <div
+              className="page-break-indicator pointer-events-none absolute left-0 right-0"
+              style={{ top: `${PAGE_HEIGHT_PX}px`, borderTop: "2px dashed hsl(var(--destructive))" }}
+            >
+              {overflowPx > 0 && (
+                <div className="absolute right-2 -top-2 -translate-y-full bg-destructive text-destructive-foreground text-[10px] font-medium px-1.5 py-0.5 rounded">
+                  Page 2 →
                 </div>
               )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Strategic insights */}
-        {resume && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
-            <KeywordGap jobDescription={job.description ?? ""} resume={resume} baseResume={baseResume} />
+            </div>
           </div>
-        )}
-        {talkingPoints && <InterviewCheatSheet points={talkingPoints} />}
+        </div>
+      )}
+    </div>
+  );
+}
 
-        {/* Saved versions */}
-        {previous.length > 0 && (
-          <Card className="rounded-xl">
-            <button
-              type="button"
-              onClick={() => setVersionsOpen((v) => !v)}
-              className="w-full flex items-center justify-between gap-3 px-6 py-4 hover:bg-accent/30 rounded-xl transition-colors"
-            >
-              <div className="flex items-center gap-2.5">
-                <History className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm font-medium text-foreground">Saved versions for this job</span>
-                <Badge variant="secondary" className="h-5">{previous.length}</Badge>
-              </div>
-              <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", versionsOpen && "rotate-180")} />
-            </button>
-            {versionsOpen && (
-              <CardContent className="pt-0 space-y-2">
-                {previous.map((p) => (
-                  <details key={p.id} className="border border-border rounded-md">
-                    <summary className="flex items-center justify-between gap-2 px-3 py-2 cursor-pointer text-sm">
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="shrink-0">Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
-                        {p.live_instructions && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 text-[11px] font-medium truncate max-w-[280px]">
-                            <Sparkles className="h-3 w-3 shrink-0" />
-                            <span className="truncate">{p.live_instructions}</span>
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-xs text-muted-foreground shrink-0">{new Date(p.created_at).toLocaleString()}</span>
-                    </summary>
-                    <pre className="whitespace-pre-wrap text-xs font-mono p-3 border-t border-border max-h-[400px] overflow-auto">
-                      {p.tailored_text}
-                    </pre>
-                  </details>
-                ))}
-              </CardContent>
-            )}
-          </Card>
+function EmptyResume({ onGenerate, generating, hasBase }: { onGenerate: () => void; generating: boolean; hasBase: boolean }) {
+  return (
+    <div className="h-full flex items-center justify-center p-10">
+      <div className="text-center max-w-sm">
+        <div className="h-14 w-14 rounded-2xl bg-primary-soft text-primary mx-auto flex items-center justify-center mb-4">
+          <Sparkles className="h-6 w-6" />
+        </div>
+        <h2 className="font-display text-xl font-semibold mb-2">A tailored resume, in seconds</h2>
+        <p className="text-sm text-muted-foreground mb-5">
+          {hasBase
+            ? "Generate to see a one-page resume aligned to this role, with live coverage scoring."
+            : "Add your master resume in Settings to get started."}
+        </p>
+        {hasBase ? (
+          <Button onClick={onGenerate} disabled={generating}>
+            {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Wand2 className="h-4 w-4 mr-2" />}
+            Generate Tailored Resume
+          </Button>
+        ) : (
+          <Button variant="outline" asChild><Link to="/settings">Open Settings</Link></Button>
         )}
       </div>
     </div>
+  );
+}
+
+function VersionsPanel({
+  previous, versionsOpen, setVersionsOpen,
+}: { previous: PrevTailored[]; versionsOpen: boolean; setVersionsOpen: (b: boolean | ((v: boolean) => boolean)) => void }) {
+  return (
+    <section>
+      <button type="button" onClick={() => setVersionsOpen((v) => !v)}
+        className="w-full flex items-center justify-between text-xs text-muted-foreground hover:text-foreground transition-colors">
+        <span className="inline-flex items-center gap-1.5">
+          <History className="h-3.5 w-3.5" />
+          Saved versions
+          <Badge variant="secondary" className="h-4 text-[10px]">{previous.length}</Badge>
+        </span>
+        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", versionsOpen && "rotate-180")} />
+      </button>
+      {versionsOpen && (
+        <ul className="mt-2 space-y-1.5">
+          {previous.map((p) => (
+            <li key={p.id}>
+              <details className="rounded-md border border-border bg-card">
+                <summary className="flex items-center justify-between gap-2 px-2.5 py-1.5 cursor-pointer text-[11px]">
+                  <span className="truncate">Saved {formatDistanceToNow(new Date(p.created_at), { addSuffix: true })}</span>
+                  <span className="text-muted-foreground shrink-0">{new Date(p.created_at).toLocaleDateString()}</span>
+                </summary>
+                <pre className="whitespace-pre-wrap text-[10px] font-mono p-2.5 border-t border-border max-h-[300px] overflow-auto">
+                  {p.tailored_text}
+                </pre>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
