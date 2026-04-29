@@ -515,7 +515,7 @@ export default function Tailor() {
         onExport={exportDocx}
         ignoredKeywords={ignoredKeywords}
       />
-      <MatchGrade resume={resume} jobDescription={description} ignoredKeywords={ignoredKeywords} />
+      <MatchGrade resume={resume} jobDescription={description} ignoredKeywords={ignoredKeywords} onRegenerate={generate} regenerating={generating} />
       <KeywordGap
         jobDescription={description}
         resume={resume}
