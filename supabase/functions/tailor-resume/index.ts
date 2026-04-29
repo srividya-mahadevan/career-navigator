@@ -431,15 +431,20 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
       simplicity_flags?: SimplicityFlag[];
       match_grade_hint?: string;
+      strategic_keywords?: string[];
+      ignored_keywords?: string[];
     };
-    const redGaps = Array.isArray(red_gaps) ? red_gaps.slice(0, 15) : [];
-    const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags.slice(0, 15) : [];
+    // No artificial caps — the AI must address every gap and every flag.
+    const redGaps = Array.isArray(red_gaps) ? red_gaps : [];
+    const simplicityFlags = Array.isArray(simplicity_flags) ? simplicity_flags : [];
+    const strategicKeywords = Array.isArray(strategic_keywords) ? strategic_keywords : [];
+    const ignoredKeywords = Array.isArray(ignored_keywords) ? ignored_keywords : [];
     const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
     if (!job_id) throw new Error("job_id required");
 
@@ -462,13 +467,13 @@ Deno.serve(async (req) => {
     let warning: string | undefined;
 
     try {
-      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint);
+      result = await callLovableAI(settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.warn("Lovable AI failed, evaluating fallback:", msg);
       if (settings.gemini_key) {
         try {
-          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint);
+          result = await callGemini(settings.gemini_key, settings.base_resume, job, instructions, redGaps, simplicityFlags, matchGradeHint, strategicKeywords, ignoredKeywords);
           provider = "Gemini (fallback)";
           warning = msg === "RATE_LIMIT"
             ? "AI quota exceeded — used your Gemini key as fallback."
