@@ -23,7 +23,9 @@ import KeywordGap from "@/components/KeywordGap";
 import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
 import MatchGrade from "@/components/MatchGrade";
 import AtsPlainText from "@/components/AtsPlainText";
+import CoverageProgress from "@/components/CoverageProgress";
 import { compareToResume } from "@/lib/jdAnalysis";
+import { applySuggestionToResume, isAutoResolved } from "@/lib/applySuggestion";
 
 interface PrevTailored {
   id: string;
