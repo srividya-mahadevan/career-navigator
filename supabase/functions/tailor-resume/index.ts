@@ -60,14 +60,23 @@ SIMPLICITY AUDIT (mandatory, applies to every bullet and summary line):
 - Outcome-led: lead with quantified impact, not activity.
 - Every bullet starts with a strong past-tense verb (Led, Launched, Built, Drove, Grew, Reduced, Shipped, Designed, Delivered, Scaled, Owned, Negotiated, Closed, Saved, Cut, Tripled, Doubled, Secured, Won, Authored, Architected, Spearheaded, Established, Optimized).
 
-Hard rules for the structured resume:
-- To ensure the output fits on a single page with larger typography, condense the Experience section. Limit older roles to 2-3 bullets and recent roles to 4-5 high-impact bullets. Frame any independent or freelance work strictly as a personal, professional narrative, avoiding 'agency' or 'consultancy' language to keep the messaging tight and executive-focused.
-- Summary: max 3 lines (~280 chars total).
-- Skills: max 18 items, ordered by relevance to the target role. NEVER include any term from IGNORED_KEYWORDS.
-- Bullets: start with a strong past-tense verb, quantified where possible, max ~140 chars each.
-- Most-recent role first. Older roles auto-trim to 2 bullets.
+Hard rules for the structured resume (1-PAGE EXECUTIVE CONTRACT — non-negotiable):
+- LENGTH CAPS: most-recent role MAX 4 bullets. Second role MAX 3 bullets. ALL older roles MAX 2 bullets. NEVER exceed these.
+- SUMMARY: max 3 lines / ~40 words / ~240 chars. Tight and outcome-led.
+- SKILLS: max 18 items, ordered by relevance to the target role. NEVER include any term from IGNORED_KEYWORDS.
+- ROLLUP: any role older than ~7 years from the most-recent role's end date should be aggressively truncated. If you have more than 4 roles total, fold the oldest tail into a single "extras" entry with heading "Previous Experience" and one summary item like "Title, Company (Year–Year) • Title, Company (Year–Year)".
+- ONE-IN, ONE-OUT: every NEW bullet you add to close a Keyword Gap MUST be paired with the removal of the WEAKEST existing bullet (lowest keyword density, oldest role, weakest verb, no metric). Net bullet count must be ≤ original. Encode the removal as a separate suggestion with action="remove", new_text="", and a target pointing at the bullet to drop.
+- PRIORITIZATION (what to keep vs. cut): 1) bullets containing strategic Heatmap keywords AND a quantified metric win; 2) experience from the last 5–7 years wins; 3) older experience gets truncated or rolled up.
+- Bullets: start with a strong past-tense verb, quantified where possible, max ~140 chars / ~25 words each.
+- Most-recent role first. Frame independent or freelance work as a personal professional narrative — avoid "agency"/"consultancy" language.
 - Use plain ASCII (no emoji). Dates like "Jan 2022" / "Present".
-- Extract header fields (location, email, phone, linkedin) from the base resume. Leave optional fields out if not present. Always set header.name to "Srividya Mahadevan".`;
+- Extract header fields (location, email, phone, linkedin) from the base resume. Leave optional fields out if not present. Always set header.name to "Srividya Mahadevan".
+
+SUGGESTION ACTIONS:
+- action="replace" (default): swap original_text for new_text in the targeted slot.
+- action="remove": drop the bullet/skill at the target. Set new_text="" and original_text to the verbatim bullet you're cutting.
+- action="append": add a brand-new bullet to the targeted role. Set original_text="" and new_text to the finished bullet.
+For every Keyword Gap suggestion that uses action="append", emit a paired action="remove" suggestion in the same response that deletes a weak bullet to maintain the 1-page contract.`;
 
 const COMBINED_TOOL = {
   type: "function",
@@ -100,6 +109,7 @@ const COMBINED_TOOL = {
                 required: ["section"],
                 additionalProperties: false,
               },
+              action: { type: "string", enum: ["replace", "remove", "append"] },
             },
             required: ["id", "section", "original_text", "new_text", "category", "type"],
             additionalProperties: false,
@@ -200,6 +210,7 @@ interface Suggestion {
     item_index?: number;
     extras_index?: number;
   };
+  action?: "replace" | "remove" | "append";
 }
 
 interface TailoredResume {
@@ -381,6 +392,7 @@ async function callGemini(
                     },
                     required: ["section"],
                   },
+                  action: { type: "STRING", enum: ["replace", "remove", "append"] },
                 },
                 required: ["id", "section", "original_text", "new_text", "category", "type"],
               },
@@ -480,7 +492,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score, mode, resume: incomingResume } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
@@ -489,6 +501,8 @@ Deno.serve(async (req) => {
       strategic_keywords?: string[];
       ignored_keywords?: string[];
       current_score?: number;
+      mode?: "trim";
+      resume?: TailoredResume;
     };
     // No artificial caps — the AI must address every gap and every flag.
     const redGaps = Array.isArray(red_gaps) ? red_gaps : [];
@@ -498,6 +512,47 @@ Deno.serve(async (req) => {
     const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
     const currentScore = typeof current_score === "number" ? current_score : undefined;
     if (!job_id) throw new Error("job_id required");
+
+    // === TRIM MODE: tighten an existing resume to fit one page ===
+    if (mode === "trim" && incomingResume) {
+      const key = Deno.env.get("LOVABLE_API_KEY");
+      if (!key) throw new Error("LOVABLE_API_KEY missing");
+      const trimPrompt = `You are an executive resume editor. Tighten the following resume to fit ONE page.
+RULES:
+- Most-recent role: max 4 bullets. Second role: max 3. All older roles: max 2.
+- Remove the WEAKEST bullet from each over-cap role (lowest keyword density, no metric, weak verb).
+- Shorten any bullet > 20 words to <= 20 words while preserving every metric and strategic keyword already present.
+- Summary: max ~40 words / 3 lines.
+- DO NOT remove any quantified metric (%, $, timeframes) or strategic keyword that was present.
+- DO NOT add new fabricated content. This is a trimming pass only.
+- Return JSON: {"resume": <full TailoredResume>}.
+
+CURRENT RESUME:
+${JSON.stringify(incomingResume)}`;
+      const tres = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages: [
+            { role: "system", content: "You are an executive resume trimmer. Return JSON only." },
+            { role: "user", content: trimPrompt },
+          ],
+          response_format: { type: "json_object" },
+        }),
+      });
+      if (!tres.ok) {
+        const t = await tres.text();
+        throw new Error(`Trim failed ${tres.status}: ${t.slice(0, 300)}`);
+      }
+      const tdata = await tres.json();
+      const content = tdata?.choices?.[0]?.message?.content ?? "{}";
+      const parsed = JSON.parse(content);
+      return new Response(JSON.stringify({ resume: parsed.resume ?? incomingResume }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,

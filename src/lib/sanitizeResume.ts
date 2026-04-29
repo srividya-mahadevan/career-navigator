@@ -52,7 +52,55 @@ function cleanRequired(text: string): string {
   return clean(text) ?? "";
 }
 
+/** Bullet caps: most-recent role 4, second 3, all older 2. */
+function bulletCapForIndex(i: number): number {
+  if (i === 0) return 4;
+  if (i === 1) return 3;
+  return 2;
+}
+
+/** Truncate summary to ~40 words. */
+function trimSummary(s: string | undefined): string | undefined {
+  const c = clean(s);
+  if (!c) return c;
+  const words = c.split(/\s+/);
+  if (words.length <= 40) return c;
+  return words.slice(0, 40).join(" ").replace(/[,;:.\-]+$/, "") + ".";
+}
+
+/** If more than 4 roles remain, fold roles 4..n into a Previous Experience extras item. */
+function rollupOlderRoles(
+  experience: TailoredResume["experience"],
+  extras: TailoredResume["extras"],
+): { experience: TailoredResume["experience"]; extras: TailoredResume["extras"] } {
+  if (experience.length <= 4) return { experience, extras };
+  const kept = experience.slice(0, 4);
+  const tail = experience.slice(4);
+  const summaryLine = tail
+    .map((r) => `${r.title}, ${r.company} (${r.start}${r.end ? "–" + r.end : ""})`)
+    .join(" • ");
+  const nextExtras = (extras ?? []).filter((e) => e.heading.toLowerCase() !== "previous experience");
+  nextExtras.push({ heading: "Previous Experience", items: [summaryLine] });
+  return { experience: kept, extras: nextExtras };
+}
+
 export function sanitizeResume(r: TailoredResume): TailoredResume {
+  const experienceCleaned = r.experience.map((e, i) => ({
+    ...e,
+    title: cleanRequired(e.title),
+    company: cleanRequired(e.company),
+    location: clean(e.location) || undefined,
+    bullets: e.bullets
+      .map((b) => cleanRequired(b))
+      .filter(Boolean)
+      .slice(0, bulletCapForIndex(i)),
+  }));
+  const { experience, extras: rolledExtras } = rollupOlderRoles(experienceCleaned, r.extras);
+  const extrasClean = rolledExtras?.map((ex) => ({
+    heading: cleanRequired(ex.heading),
+    items: ex.items.map((i) => cleanRequired(i)).filter(Boolean),
+  }));
+
   return {
     ...r,
     header: {
@@ -65,14 +113,8 @@ export function sanitizeResume(r: TailoredResume): TailoredResume {
       linkedin: r.header.linkedin,
       website: r.header.website,
     },
-    summary: clean(r.summary),
-    experience: r.experience.map((e) => ({
-      ...e,
-      title: cleanRequired(e.title),
-      company: cleanRequired(e.company),
-      location: clean(e.location) || undefined,
-      bullets: e.bullets.map((b) => cleanRequired(b)).filter(Boolean),
-    })),
+    summary: trimSummary(r.summary),
+    experience,
     education: r.education.map((ed) => ({
       ...ed,
       degree: cleanRequired(ed.degree),
@@ -80,10 +122,7 @@ export function sanitizeResume(r: TailoredResume): TailoredResume {
       location: clean(ed.location) || undefined,
       year: clean(ed.year),
     })),
-    skills: r.skills.map((s) => cleanRequired(s)).filter(Boolean),
-    extras: r.extras?.map((ex) => ({
-      heading: cleanRequired(ex.heading),
-      items: ex.items.map((i) => cleanRequired(i)).filter(Boolean),
-    })),
+    skills: r.skills.map((s) => cleanRequired(s)).filter(Boolean).slice(0, 18),
+    extras: extrasClean,
   };
 }

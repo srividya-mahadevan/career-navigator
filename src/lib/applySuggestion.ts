@@ -135,7 +135,54 @@ export function applySuggestionToResume(
 ): { changed: boolean; resume: TailoredResume; reason: ApplyReason } {
   const from = (s.original_text ?? "").trim();
   const to = (newText ?? "").trim();
+  const action = s.action ?? "replace";
   const next: TailoredResume = JSON.parse(JSON.stringify(resume));
+
+  // 0a) Explicit removal: splice out a bullet/skill/extras item by target index.
+  if (action === "remove") {
+    const t = s.target;
+    if (t?.section === "experience" && typeof t.role_index === "number" && typeof t.bullet_index === "number") {
+      const role = next.experience[t.role_index];
+      if (role && role.bullets[t.bullet_index] != null) {
+        role.bullets.splice(t.bullet_index, 1);
+        return { changed: true, resume: next, reason: "indexed" };
+      }
+    }
+    if (t?.section === "skills" && typeof t.item_index === "number" && next.skills[t.item_index] != null) {
+      next.skills.splice(t.item_index, 1);
+      return { changed: true, resume: next, reason: "indexed" };
+    }
+    if (t?.section === "extras" && typeof t.extras_index === "number" && typeof t.item_index === "number") {
+      const ex = next.extras?.[t.extras_index];
+      if (ex && ex.items[t.item_index] != null) {
+        ex.items.splice(t.item_index, 1);
+        return { changed: true, resume: next, reason: "indexed" };
+      }
+    }
+    // Fallback: remove by exact bullet match.
+    if (from) {
+      let removed = false;
+      next.experience.forEach((r) => {
+        const idx = r.bullets.findIndex((b) => normalize(b) === normalize(from));
+        if (!removed && idx !== -1) {
+          r.bullets.splice(idx, 1);
+          removed = true;
+        }
+      });
+      if (removed) return { changed: true, resume: next, reason: "exact" };
+    }
+    return { changed: false, resume: next, reason: "not_found" };
+  }
+
+  // 0b) Explicit append: push a brand-new bullet to the targeted role.
+  if (action === "append" && to) {
+    const t = s.target;
+    const ri = t?.role_index ?? 0;
+    if (next.experience[ri]) {
+      next.experience[ri].bullets.push(to);
+      return { changed: true, resume: next, reason: "appended" };
+    }
+  }
 
   if (!to) return { changed: false, resume: next, reason: "not_found" };
 

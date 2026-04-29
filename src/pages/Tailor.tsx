@@ -105,6 +105,7 @@ export default function Tailor() {
   const [scoreSheetOpen, setScoreSheetOpen] = useState(false);
   const [ignoredKeywords, setIgnoredKeywords] = useState<Set<string>>(new Set());
   const [manualCopy, setManualCopy] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
+  const [trimming, setTrimming] = useState(false);
   // Snapshot of resume taken at AI generation time. Used to detect *user* edits
   // for auto-resolve (so a fresh suggestion never auto-resolves on load).
   const [baselineResume, setBaselineResume] = useState<TailoredResume | null>(null);
@@ -278,6 +279,54 @@ export default function Tailor() {
       toast.success("DOCX downloaded");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Export failed");
+    }
+  };
+
+  const wordCount = useMemo(() => {
+    if (!resume) return 0;
+    const parts: string[] = [];
+    const h = resume.header;
+    parts.push([h.name, h.title, h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" "));
+    if (resume.summary) parts.push(resume.summary);
+    resume.experience.forEach((r) => {
+      parts.push(r.title, r.company, r.location ?? "", r.start, r.end, ...r.bullets);
+    });
+    resume.education.forEach((e) => parts.push(e.degree, e.school, e.year ?? "", e.location ?? ""));
+    parts.push(resume.skills.join(" "));
+    resume.extras?.forEach((e) => parts.push(e.heading, ...e.items));
+    return parts.join(" ").split(/\s+/).filter(Boolean).length;
+  }, [resume]);
+
+  const overLength = wordCount > 450;
+
+  const trimFat = async () => {
+    if (!job || !resume) return;
+    setTrimming(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("tailor-resume", {
+        body: { job_id: job.id, mode: "trim", resume },
+      });
+      if (error) throw error;
+      const next = (data as { resume?: TailoredResume })?.resume;
+      if (!next) throw new Error("No resume returned");
+      const sanitized = sanitizeResume(next);
+      setResume(sanitized);
+      const after = (() => {
+        const parts: string[] = [];
+        const h = sanitized.header;
+        parts.push([h.name, h.title, h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" "));
+        if (sanitized.summary) parts.push(sanitized.summary);
+        sanitized.experience.forEach((r) => parts.push(r.title, r.company, r.location ?? "", r.start, r.end, ...r.bullets));
+        sanitized.education.forEach((e) => parts.push(e.degree, e.school, e.year ?? "", e.location ?? ""));
+        parts.push(sanitized.skills.join(" "));
+        sanitized.extras?.forEach((e) => parts.push(e.heading, ...e.items));
+        return parts.join(" ").split(/\s+/).filter(Boolean).length;
+      })();
+      toast.success(`Trimmed to ${after} words`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Trim failed");
+    } finally {
+      setTrimming(false);
     }
   };
 
@@ -469,6 +518,31 @@ export default function Tailor() {
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 text-warning px-2.5 py-0.5 text-[11px] font-medium border border-warning/20">
                   <Inbox className="h-3 w-3" /> {activeSuggestions.length} pending
                 </span>
+              )}
+              {resume && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium border",
+                    overLength
+                      ? "bg-destructive/10 text-destructive border-destructive/30"
+                      : "bg-muted text-muted-foreground border-border",
+                  )}
+                  title={overLength ? "Resume exceeds 1-page limit (~450 words)" : "1-page word count"}
+                >
+                  <FileText className="h-3 w-3" /> {wordCount} words
+                </span>
+              )}
+              {resume && overLength && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={trimFat}
+                  disabled={trimming}
+                  className="h-6 px-2 text-[11px] gap-1"
+                >
+                  {trimming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                  Trim Fat
+                </Button>
               )}
             </div>
           </div>
