@@ -1,69 +1,91 @@
 ## Goal
 
-Turn the Tailor results page into a true live feedback loop: every accepted suggestion or inline edit instantly recomputes Match Grade, Heat Map, Simplicity Audit, and the Suggestions list — with progress bars, an A+ badge, and a gated Executive Export.
+Restructure `Tailor.tsx` from a long vertical scroll of 6+ cards into a calm, executive-grade **three-pane workspace** that keeps the job, the live resume, and the scorecard visible at all times. Other pages and the sidebar shell stay intact; only their visual tokens are gently refined for consistency.
 
 ---
 
-## 1. Single source of truth for the resume
+## 1. Visual language: "Calm Executive"
 
-The `resume` state in `Tailor.tsx` is already the authoritative source — `MatchGrade`, `KeywordGap`, `SimplicityAudit`, and the preview all read from it. We will keep that and make every mutation flow through it.
+A small, focused token refresh in `src/index.css` and `tailwind.config.ts` — no rewrite of components.
 
-- **Accepting a suggestion** will no longer just toggle a decision flag. It will call a new `applySuggestionToResume(s)` helper that finds `s.original_text` inside the structured resume (summary, a bullet, a skill, an extra item) and replaces it with `edited[s.id] ?? s.new_text`, then `setResume(sanitizeResume(next))`.
-- **Inline edits in the preview** already call `setResume(...)` via `ResumeDocument onChange` — no change needed; downstream panels already react via `useMemo`.
-- **One-click Simplify "Apply"** already mutates `resume` — no change needed.
+- **Canvas**: warm off-white `#FAF9F6` (HSL `40 25% 97%`) replacing pure white. Cards stay `#FFFFFF` so they float gently.
+- **Ink**: deepen foreground to graphite `215 30% 12%`; mute body text further to `215 12% 42%`.
+- **Accent**: shift primary from bright royal blue to a calmer ink blue `218 70% 32%` with a `218 60% 96%` soft tint. Keep semantic green/amber/red for status only.
+- **Borders**: `215 20% 92%` → `215 18% 90%` and reduce default card border to a single 1px hairline.
+- **Radius**: bump `--radius` from `0.5rem` to `0.75rem` for a softer, more editorial feel.
+- **Type**: load **Fraunces** (display, optical-size 600) for h1/h2 and **Inter** (already shipped) for body. One serif accent on section titles is what carries the "executive editorial" feel.
+- **Density**: a global `--space-unit` scale (4/8/12/16/24/32/48) and convert the page padding from `p-8` to a max-width `1440px` centered shell with `px-10`.
 
-Result: a single `setResume` call propagates to every panel automatically.
+All token edits — no design-system overhaul, no new component library.
 
-## 2. Auto-resolve & "Zero-Inbox" with a Resolved tray
+## 2. Tailor.tsx three-pane workspace
 
-Add a derived `isResolved(s, resume)` check that returns true when:
-- `s.original_text` is no longer present anywhere in the resume text (it has been replaced/edited away), **or**
-- the suggestion was explicitly Accepted/Rejected.
+Replace the current single scrolling stack with a fixed-height workspace (`h-[calc(100vh-4rem)]`) and three resizable columns powered by the existing `@/components/ui/resizable`.
 
-Suggestions list rendering changes:
-- The active list shows only **unresolved + pending** items, grouped by Critical / Strategic / Refinement as today.
-- A new collapsible **"Resolved (N)"** section at the bottom of the AI Suggestions card lets the user expand to review or undo (clicking "Undo" flips the decision back to pending; if it was auto-resolved by an edit, undo is hidden because the text is already gone).
-- Counters in the header reflect only unresolved items.
+```text
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ Sticky header: breadcrumb · job title · Save · PDF · DOCX · Regenerate     │
+├──────────────────┬───────────────────────────────────┬──────────────────────┤
+│ LEFT 28%         │ CENTER 44%                        │ RIGHT 28%            │
+│                  │                                   │                      │
+│ • Job summary    │  Live Resume Preview              │ Match Grade (A-F)    │
+│   (collapsible   │  (existing ResumeDocument,        │ + score number       │
+│    description)  │   ATS toggle in toolbar above)    │                      │
+│                  │                                   │ Coverage Progress    │
+│ • Lens / instr.  │  ── divider ──                    │ (3 thin bars)        │
+│   textarea       │                                   │                      │
+│                  │  Page-fit indicator stays bottom- │ Keyword Heatmap      │
+│ • AI Suggestions │  right of the document, as today. │ (compact pills)      │
+│   Inbox          │                                   │                      │
+│   - Critical (n) │                                   │ Simplicity Audit     │
+│   - Strategic(n) │                                   │ (collapsed by        │
+│   - Refinement   │                                   │  default, badge      │
+│   - Resolved     │                                   │  shows issue count)  │
+└──────────────────┴───────────────────────────────────┴──────────────────────┘
+```
 
-Same pattern applies inside `SimplicityAudit`: flagged bullets disappear from the active list as soon as the underlying bullet text changes (the recompute already drops them — we just remove the visual lingering by keying on bullet content). `KeywordGap` already moves terms from red → green via `compareToResume`; no extra work.
+Behaviour notes:
+- All three panes scroll independently; the page itself does not scroll.
+- The center pane is always visible — the resume is the hero.
+- Each side pane uses a quiet **section header** (Fraunces, small caps) + thin divider, no nested card chrome. This removes the "card inside card" look.
+- The resizable handles let the user widen the resume preview when polishing or widen the inbox when triaging suggestions.
+- Below 1280px, the right pane collapses into a slide-out panel toggled from the header (button: "Score & Coverage"). Below 1024px, the layout falls back to the existing tabbed stack so mobile/tablet still work.
 
-## 3. Coverage Progress strip
+## 3. Suggestion Inbox (left pane)
 
-A new `CoverageProgress` component placed directly above the Match Grade card. Three thin progress bars side-by-side:
+The current accept/reject card UI is preserved internally, but framed as an **inbox**:
+- A small filter bar at the top: `All · Critical · Strategic · Refinement · Resolved`. One click filters the list — no separate sections that double-render.
+- Each suggestion becomes a tighter row (single line section/type, two-line diff, footer with Apply / Reject). No bordered card-in-card; just hairline dividers between rows.
+- A persistent header strip shows `n pending · n resolved` with a quiet "Mark all reviewed" link.
 
-| Pillar | Formula |
-| --- | --- |
-| Keyword Coverage | `present + 0.5·partial` over total JD keywords (from `compareToResume`) |
-| Simplicity Score | `1 − issues / bullets` from `computeFlags` |
-| Impact Metrics | share of bullets that (a) start with a strong verb **and** (b) contain a number, %, or `$` |
+## 4. Header refinement
 
-Each bar uses the existing semantic tokens (`bg-primary`, `bg-muted`) plus the Match Grade color tones already defined. When **all three ≥ 95%**, render an "A+ Optimized" badge (emerald) next to the strip.
+- Breadcrumb stays.
+- Title typesets in Fraunces 28pt to anchor the page editorially.
+- The export buttons (`Save / PDF / DOCX / Regenerate`) collapse into a compact action group: a single primary "Regenerate" pill and a `…` overflow menu for Save / PDF / DOCX. Reduces the noisy button row.
 
-## 4. Gate the Executive Export
+## 5. Other pages
 
-The header DOCX/PDF buttons stay enabled (users can always download a draft), but a new prominent **"Executive Export"** button appears in the Coverage strip. It is `disabled` until the A+ Optimized condition is met; on click it calls the existing `exportDocx()` flow. A subtle helper line ("Hit 95%+ on all three pillars to unlock") shows when locked.
-
-## 5. Local recompute (Gemini stays where it is)
-
-Per your choice, all live re-scoring stays client-side via the existing `jdAnalysis.ts` + `computeFlags` helpers — instant, zero API cost. Gemini continues to power **Generate / Regenerate / Simplify** only.
+- `JobFeed.tsx`, `Settings.tsx`, `TailorIndex.tsx`, `AppLayout.tsx`: **no structural change**. They will simply inherit the new tokens (background, fonts, border, radius). I'll spot-check each to make sure nothing relies on a hardcoded `#fff` or removed token.
 
 ## 6. Files touched
 
-- `src/pages/Tailor.tsx` — wire accept → mutate resume; derive resolved set; render Resolved tray; mount Coverage strip.
-- `src/components/CoverageProgress.tsx` *(new)* — three bars + A+ badge + Executive Export button.
-- `src/components/SimplicityAudit.tsx` — minor: key flags by bullet content so resolved items drop cleanly (mostly already correct).
-- `src/lib/applySuggestion.ts` *(new, small)* — pure helper to locate and replace `original_text` inside a `TailoredResume` (summary → bullets → skills → extras), used on Accept.
+| File | Change |
+| --- | --- |
+| `src/index.css` | new token values, Fraunces import, `.resume-print` colors retuned to new accent |
+| `tailwind.config.ts` | add `fontFamily.serif` (Fraunces) and `fontFamily.sans` (Inter), keep token names |
+| `src/pages/Tailor.tsx` | full structural rewrite into three resizable panes, section components extracted inline |
+| `src/components/ResumeDocument.tsx` | minor: ATS toggle moves from page header into a tiny toolbar above the document inside the center pane |
+| Spot fixes | `JobFeed.tsx` / `Settings.tsx` only if a hardcoded color breaks visually |
 
-No backend, schema, or edge-function changes.
+No new dependencies (`react-resizable-panels` already powers `@/components/ui/resizable`). No backend, schema, or edge-function changes. No new routes.
 
 ---
 
 ## Acceptance check
 
-After implementation, accepting a "Add multi-tenant SaaS" suggestion should:
-1. Insert the new sentence into the right resume section.
-2. Move "multi-tenant saas" from red → green in the Heat Map.
-3. Drop the corresponding flag from the Simplicity Audit if it was a length/jargon fix.
-4. Recompute Match Grade letter and the three Coverage bars.
-5. Remove the suggestion from the active list and surface it under "Resolved".
-6. Unlock Executive Export when all three bars cross 95%.
+1. Open a tailored job → see three columns, no page scroll, resume centered.
+2. Drag the divider — left pane widens, center pane reflows; preference persists in localStorage.
+3. Accept a suggestion → it instantly disappears from the Inbox and the Match Grade in the right pane recomputes without any layout shift.
+4. Resize browser to 1100px wide → right pane collapses into a slide-out; resume still fills available width.
+5. Visit Job Feed and Settings → same warm canvas, same Fraunces section headers, no broken cards.
