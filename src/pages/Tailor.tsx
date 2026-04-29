@@ -554,7 +554,7 @@ export default function Tailor() {
                     "Narrative Pivot":      "bg-indigo-50 text-indigo-800 border-indigo-200",
                   };
                   const grouped: Record<string, Suggestion[]> = { Critical: [], Strategic: [], Refinement: [] };
-                  suggestions.forEach((s) => {
+                  activeSuggestions.forEach((s) => {
                     const c = (s.category && grouped[s.category]) ? s.category : "Refinement";
                     grouped[c].push(s);
                   });
