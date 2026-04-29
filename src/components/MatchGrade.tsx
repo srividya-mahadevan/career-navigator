@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Award, ArrowRight } from "lucide-react";
+import { Award, CheckCircle2, Inbox, RefreshCw, Loader2 } from "lucide-react";
 import { compareToResume } from "@/lib/jdAnalysis";
 import type { TailoredResume } from "@/lib/types";
+import { Button } from "@/components/ui/button";
 
 const JARGON = [
   "synergy","synergies","leverage","leveraged","leveraging","stakeholder alignment","holistic",
@@ -31,16 +32,20 @@ export default function MatchGrade({
   resume,
   jobDescription,
   ignoredKeywords,
+  onRegenerate,
+  regenerating,
 }: {
   resume: TailoredResume;
   jobDescription: string;
   ignoredKeywords?: Set<string>;
+  onRegenerate?: () => void;
+  regenerating?: boolean;
 }) {
-  const { score, grade, actions, kwPct, simPct, ignoredCount } = useMemo(() => {
+  const { score, grade, missingCount, kwPct, simPct, ignoredCount } = useMemo(() => {
     const hits = compareToResume(jobDescription, resume, 25, ignoredKeywords);
     const present = hits.filter((h) => h.status === "present").length;
     const partial = hits.filter((h) => h.status === "partial").length;
-    const missing = hits.filter((h) => h.status === "missing").map((h) => h.term);
+    const missing = hits.filter((h) => h.status === "missing");
     const kwScore = hits.length ? (present + 0.5 * partial) / hits.length : 1;
 
     const bullets = resume.experience.flatMap((r) => r.bullets);
@@ -58,33 +63,17 @@ export default function MatchGrade({
     const composite = Math.round(100 * (0.7 * kwScore + 0.3 * simScore));
     const g = gradeFor(composite);
 
-    // Actions sourced ONLY from filtered keyword/simplicity signals — no JD mining.
-    const acts: string[] = [];
-    if (missing.length > 0) {
-      missing.slice(0, 4).forEach((m) => {
-        acts.push(`Inject "${m}" into Summary, Skills, or your most relevant bullet.`);
-      });
-    }
-    if (longBullets.length > 0) {
-      acts.push(`Shorten ${longBullets.length} bullet${longBullets.length === 1 ? "" : "s"} in Experience to ≤25 words.`);
-    }
-    if (jargonHits.length > 0) {
-      const jword = JARGON.find((j) => jargonHits[0].toLowerCase().includes(j));
-      acts.push(`Replace jargon ("${jword}") with plain, outcome-led language.`);
-    }
-    if (verbScore < 0.8) {
-      acts.push("Start more bullets with a strong past-tense verb (Led, Drove, Shipped, Reduced).");
-    }
-
     return {
       score: composite,
       grade: g,
-      actions: acts, // no slice cap — show every action
+      missingCount: missing.length,
       kwPct: Math.round(kwScore * 100),
       simPct: Math.round(simScore * 100),
       ignoredCount: ignoredKeywords?.size ?? 0,
     };
   }, [resume, jobDescription, ignoredKeywords]);
+
+  const optimized = score >= 90 && missingCount === 0;
 
   return (
     <Card className="rounded-xl no-print">
@@ -112,19 +101,31 @@ export default function MatchGrade({
             </div>
           </div>
         </div>
-        <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
-          <div className="text-[10px] font-semibold tracking-widest text-blue-700 uppercase mb-2">
-            Top {actions.length} actions to hit A+
+
+        {optimized ? (
+          <div className="mt-4 rounded-lg border border-success/30 bg-success/5 p-3 flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-success shrink-0" />
+            <span className="text-sm font-medium text-foreground">Resume optimized.</span>
           </div>
-          <ul className="space-y-1.5">
-            {actions.map((a, i) => (
-              <li key={i} className="text-sm text-slate-800 flex items-start gap-2">
-                <ArrowRight className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
-                <span>{a}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3 flex items-center justify-between gap-3 flex-wrap">
+            <div className="text-sm text-slate-800 inline-flex items-center gap-2">
+              <Inbox className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>
+                {missingCount > 0
+                  ? `${missingCount} keyword gap${missingCount === 1 ? "" : "s"} — see Suggestions inbox`
+                  : "Open the Suggestions inbox to apply remaining edits"}
+              </span>
+            </div>
+            {onRegenerate && (
+              <Button size="sm" variant="outline" onClick={onRegenerate} disabled={regenerating} className="h-7 px-2 gap-1">
+                {regenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                Regenerate with AI
+              </Button>
+            )}
+          </div>
+        )}
+
         {ignoredCount > 0 && (
           <div className="mt-2 text-[11px] text-muted-foreground italic">
             {ignoredCount} keyword{ignoredCount === 1 ? "" : "s"} dismissed — score reflects the cleaned set.
