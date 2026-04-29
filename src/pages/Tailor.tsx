@@ -635,6 +635,7 @@ export default function Tailor() {
             <ResumePanel
               resume={resume} setResume={setResume} atsView={atsView} setAtsView={setAtsView}
               docRef={docRef} contentHeight={contentHeight} fitsPage={fitsPage} overflowLines={overflowLines} overflowPx={overflowPx}
+              onTrim={handleTrimBullet}
             />
           )}
           {resume && scoreSheet}
@@ -679,6 +680,7 @@ export default function Tailor() {
                   <ResumePanel
                     resume={resume} setResume={setResume} atsView={atsView} setAtsView={setAtsView}
                     docRef={docRef} contentHeight={contentHeight} fitsPage={fitsPage} overflowLines={overflowLines} overflowPx={overflowPx}
+                    onTrim={handleTrimBullet}
                   />
                 ) : (
                   <EmptyResume onGenerate={generate} generating={generating} hasBase={!!baseResume.trim()} />
@@ -971,12 +973,13 @@ function InboxPanel({
 
 function ResumePanel({
   resume, setResume, atsView, setAtsView,
-  docRef, contentHeight, fitsPage, overflowLines, overflowPx,
+  docRef, contentHeight, fitsPage, overflowLines, overflowPx, onTrim,
 }: {
   resume: TailoredResume; setResume: (r: TailoredResume) => void;
   atsView: boolean; setAtsView: (b: boolean) => void;
   docRef: React.RefObject<HTMLDivElement>;
   contentHeight: number; fitsPage: boolean; overflowLines: number; overflowPx: number;
+  onTrim?: (ri: number, bi: number) => Promise<void> | void;
 }) {
   return (
     <div className="p-6">
