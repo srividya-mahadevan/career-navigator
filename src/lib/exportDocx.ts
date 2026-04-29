@@ -123,7 +123,7 @@ export async function exportResumeDocx(resume: TailoredResume, filename: string)
 
   if (resume.skills.length) {
     children.push(sectionHeading("Skills"));
-    children.push(p(resume.skills.join(", ")));
+    children.push(p(resume.skills.join(" | ")));
   }
 
   resume.extras?.forEach((ex) => {
