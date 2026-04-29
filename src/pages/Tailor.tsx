@@ -308,7 +308,42 @@ export default function Tailor() {
     );
   }
 
-  const pendingCount = suggestions.filter((s) => (decisions[s.id] ?? "pending") === "pending").length;
+  // Auto-resolved = original_text no longer present in resume.
+  const autoResolvedIds = useMemo(() => {
+    if (!resume) return new Set<string>();
+    const ids = new Set<string>();
+    suggestions.forEach((s) => {
+      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
+        ids.add(s.id);
+      }
+    });
+    return ids;
+  }, [suggestions, decisions, resume]);
+
+  const isResolved = (id: string) =>
+    decisions[id] === "accepted" || decisions[id] === "rejected" || autoResolvedIds.has(id);
+
+  const activeSuggestions = suggestions.filter((s) => !isResolved(s.id));
+  const resolvedSuggestions = suggestions.filter((s) => isResolved(s.id));
+  const pendingCount = activeSuggestions.length;
+  const [resolvedOpen, setResolvedOpen] = useState(false);
+
+  const handleAccept = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
+    if (resume) {
+      const next = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+      setResume(sanitizeResume(next));
+    }
+  };
+
+  const handleReject = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
+  };
+
+  const handleUndo = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "pending" }));
+  };
+
   const workTypeLabel = formatWorkType(job.work_type);
   const isRemoteNA = job.scope === "remote_na";
   const description = job.description ?? "";
