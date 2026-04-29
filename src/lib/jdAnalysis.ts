@@ -81,13 +81,37 @@ export function resumeText(resume: TailoredResume): string {
   ].join(" ").toLowerCase();
 }
 
-export function compareToResume(jd: string, resume: TailoredResume, limit = 25): KeywordHit[] {
+function isNoise(term: string): boolean {
+  // Drop any term whose tokens are all stopwords or boilerplate.
+  const parts = term.split(" ");
+  return parts.every((p) => STOPWORDS.has(p) || BOILERPLATE.has(p));
+}
+
+/**
+ * Smart-Filter: strategic keywords from the JD with boilerplate removed.
+ * Use this everywhere instead of raw extractTopKeywords for scoring/AI input.
+ */
+export function extractStrategicKeywords(jd: string, limit = 25): { term: string; count: number }[] {
+  return extractTopKeywords(jd, limit * 3) // overfetch then filter
+    .filter(({ term }) => !isNoise(term))
+    .slice(0, limit);
+}
+
+export function compareToResume(
+  jd: string,
+  resume: TailoredResume,
+  limit = 25,
+  ignored?: Set<string>,
+): KeywordHit[] {
   const txt = resumeText(resume);
-  return extractTopKeywords(jd, limit).map(({ term, count }) => {
-    const present = txt.includes(term);
-    const partial = !present && term.split(" ").every((w) => txt.includes(w));
-    return { term, count, status: present ? "present" : partial ? "partial" : "missing" };
-  });
+  const ig = ignored ?? new Set<string>();
+  return extractStrategicKeywords(jd, limit)
+    .filter(({ term }) => !ig.has(term.toLowerCase()))
+    .map(({ term, count }) => {
+      const present = txt.includes(term);
+      const partial = !present && term.split(" ").every((w) => txt.includes(w));
+      return { term, count, status: present ? "present" : partial ? "partial" : "missing" };
+    });
 }
 
 /** Simple heuristic: find the sentence in source text that shares the most non-stopword tokens with the keyword's neighborhood. */
