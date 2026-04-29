@@ -21,13 +21,15 @@ export const BOILERPLATE = new Set([
   // comp & benefits
   "salary","compensation","bonus","equity","stock","options","benefits","perks","insurance",
   "healthcare","health","dental","vision","401k","pto","vacation","holiday","holidays","leave",
-  "parental","maternity","paternity",
+  "parental","maternity","paternity","usd","cad","range","hour","hourly","month","year",
+  "full","time","part","contract","permanent","temporary",
   // logistics / location
   "office","onsite","on-site","remote","hybrid","relocation","relocate","commute","commuting",
-  "travel","timezone","time-zone",
+  "travel","timezone","time-zone","miles","mile",
   // legal / hr
   "eeo","equal","opportunity","employer","diversity","inclusion","visa","sponsorship","sponsor",
-  "background","check","authorization","authorized","citizen","citizenship",
+  "background","check","authorization","authorized","citizen","citizenship","eligible","eligibility",
+  "position","posting","requisition","req",
   // generic company-life
   "lunch","snacks","coffee","gym","wellness","culture","fun","family","mission","vision",
   "values","values-driven","passionate","passion","love","amazing","awesome","exciting","journey",
@@ -38,7 +40,15 @@ export const BOILERPLATE = new Set([
   // job-posting filler
   "apply","application","applicant","resume","cv","cover","letter","interview","hire","hiring",
   "join","joining","build","building","help","helping","make","making","create","creating",
-  "looking","seeking","want","wanted","need","needs","love","loves",
+  "looking","seeking","want","wanted","need","needs","loves",
+]);
+
+/** Strategic-noun allowlist — terms that should be boosted when present in a candidate phrase. */
+const STRATEGIC_NOUNS = new Set([
+  "gtm","pricing","lifecycle","rag","llm","saas","b2b","enablement","analytics",
+  "experimentation","positioning","messaging","segmentation","retention","activation",
+  "monetization","pipeline","velocity","onboarding","adoption","churn","attribution",
+  "personas","roadmap","launch","launches",
 ]);
 
 export function tokenize(text: string): string[] {
