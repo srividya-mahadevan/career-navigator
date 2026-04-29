@@ -109,6 +109,7 @@ const COMBINED_TOOL = {
                 required: ["section"],
                 additionalProperties: false,
               },
+              action: { type: "string", enum: ["replace", "remove", "append"] },
             },
             required: ["id", "section", "original_text", "new_text", "category", "type"],
             additionalProperties: false,
