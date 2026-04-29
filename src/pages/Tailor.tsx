@@ -730,6 +730,15 @@ export default function Tailor() {
           </div>
         </div>
 
+        {/* Coverage Progress + Executive Export */}
+        {resume && (
+          <CoverageProgress
+            resume={resume}
+            jobDescription={job.description ?? ""}
+            onExport={exportDocx}
+          />
+        )}
+
         {/* Match Grade */}
         {resume && (
           <MatchGrade resume={resume} jobDescription={job.description ?? ""} />
