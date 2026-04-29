@@ -182,6 +182,13 @@ interface Suggestion {
   new_text: string;
   category?: "Critical" | "Strategic" | "Refinement";
   type?: "Keyword Gap" | "Messaging Simplicity" | "Executive Impact" | "Narrative Pivot";
+  target?: {
+    section: "summary" | "skills" | "experience" | "extras";
+    role_index?: number;
+    bullet_index?: number;
+    item_index?: number;
+    extras_index?: number;
+  };
 }
 
 interface TailoredResume {
