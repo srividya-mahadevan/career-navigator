@@ -198,9 +198,16 @@ export default function Tailor() {
     }
     setGenerating(true);
     try {
-      const redGaps = resume && job.description
-        ? compareToResume(job.description, resume, 25).filter((h) => h.status === "missing").map((h) => h.term)
-        : [];
+      // Smart Filter: feed the AI ONLY strategic keywords (no boilerplate),
+      // and respect the user's dismissed keywords so the AI doesn't keep
+      // resurrecting them.
+      const allStrategic = job.description ? extractStrategicKeywords(job.description, 40) : [];
+      const filteredStrategic = allStrategic.filter(({ term }) => !ignoredKeywords.has(term.toLowerCase()));
+      const redGaps = resume
+        ? compareToResume(job.description ?? "", resume, 40, ignoredKeywords)
+            .filter((h) => h.status === "missing")
+            .map((h) => h.term)
+        : filteredStrategic.map((k) => k.term);
       const simplicityFlags = resume ? computeFlags(resume) : [];
       const matchGradeHint = resume && job.description ? quickGrade(job.description, resume) : undefined;
       const trimmedInstr = instructions.trim();
@@ -211,6 +218,10 @@ export default function Tailor() {
           red_gaps: redGaps,
           simplicity_flags: simplicityFlags,
           match_grade_hint: matchGradeHint,
+          // Strategic keyword pool — the AI is told to ONLY reference these,
+          // never the raw JD, when generating advice/actions.
+          strategic_keywords: filteredStrategic.map((k) => k.term),
+          ignored_keywords: Array.from(ignoredKeywords),
         },
       });
       if (error) throw error;
@@ -221,8 +232,10 @@ export default function Tailor() {
         provider?: string;
         warning?: string;
       };
+      const tailored = result.resume ? sanitizeResume(result.resume) : null;
       setSuggestions(result.suggestions ?? []);
-      setResume(result.resume ? sanitizeResume(result.resume) : null);
+      setResume(tailored);
+      setBaselineResume(tailored); // snapshot for auto-resolve detection
       setTalkingPoints(result.talking_points ?? null);
       setAppliedInstructions(trimmedInstr);
       const init: Record<string, "pending"> = {};
