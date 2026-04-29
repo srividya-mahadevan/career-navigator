@@ -492,7 +492,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score, mode, resume: incomingResume } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
@@ -501,6 +501,8 @@ Deno.serve(async (req) => {
       strategic_keywords?: string[];
       ignored_keywords?: string[];
       current_score?: number;
+      mode?: "trim";
+      resume?: TailoredResume;
     };
     // No artificial caps — the AI must address every gap and every flag.
     const redGaps = Array.isArray(red_gaps) ? red_gaps : [];
@@ -510,6 +512,47 @@ Deno.serve(async (req) => {
     const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
     const currentScore = typeof current_score === "number" ? current_score : undefined;
     if (!job_id) throw new Error("job_id required");
+
+    // === TRIM MODE: tighten an existing resume to fit one page ===
+    if (mode === "trim" && incomingResume) {
+      const key = Deno.env.get("LOVABLE_API_KEY");
+      if (!key) throw new Error("LOVABLE_API_KEY missing");
+      const trimPrompt = `You are an executive resume editor. Tighten the following resume to fit ONE page.
+RULES:
+- Most-recent role: max 4 bullets. Second role: max 3. All older roles: max 2.
+- Remove the WEAKEST bullet from each over-cap role (lowest keyword density, no metric, weak verb).
+- Shorten any bullet > 20 words to <= 20 words while preserving every metric and strategic keyword already present.
+- Summary: max ~40 words / 3 lines.
+- DO NOT remove any quantified metric (%, $, timeframes) or strategic keyword that was present.
+- DO NOT add new fabricated content. This is a trimming pass only.
+- Return JSON: {"resume": <full TailoredResume>}.
+
+CURRENT RESUME:
+${JSON.stringify(incomingResume)}`;
+      const tres = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages: [
+            { role: "system", content: "You are an executive resume trimmer. Return JSON only." },
+            { role: "user", content: trimPrompt },
+          ],
+          response_format: { type: "json_object" },
+        }),
+      });
+      if (!tres.ok) {
+        const t = await tres.text();
+        throw new Error(`Trim failed ${tres.status}: ${t.slice(0, 300)}`);
+      }
+      const tdata = await tres.json();
+      const content = tdata?.choices?.[0]?.message?.content ?? "{}";
+      const parsed = JSON.parse(content);
+      return new Response(JSON.stringify({ resume: parsed.resume ?? incomingResume }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
