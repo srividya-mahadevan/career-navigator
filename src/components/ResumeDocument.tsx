@@ -276,8 +276,8 @@ const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, ed
         <section>
           <h2>Skills</h2>
           <p className="r-skills">
-            {T(resume.skills.join(", "), (v) => patch({ skills: v.split(",").map((s) => s.trim()).filter(Boolean) }), {
-              placeholder: "Comma-separated skills",
+            {T(resume.skills.join(" | "), (v) => patch({ skills: v.split(/[,|]/).map((s) => s.trim()).filter(Boolean) }), {
+              placeholder: "Pipe-separated skills",
               as: "div",
               multiline: true,
             })}
