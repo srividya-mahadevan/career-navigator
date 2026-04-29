@@ -210,6 +210,7 @@ interface Suggestion {
     item_index?: number;
     extras_index?: number;
   };
+  action?: "replace" | "remove" | "append";
 }
 
 interface TailoredResume {
