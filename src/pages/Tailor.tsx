@@ -43,7 +43,11 @@ interface PrevTailored {
   live_instructions: string | null;
 }
 
-const PAGE_HEIGHT_PX = (11 - 0.35 * 2) * 96;
+// 1-inch margins (Word-equivalent) — keep WYSIWYG with the exported DOCX.
+const PAGE_MARGIN_IN = 1;
+const PAGE_HEIGHT_PX = (11 - PAGE_MARGIN_IN * 2) * 96;
+const PAGE_WIDTH_PX = 8.5 * 96;
+const DOC_INNER_WIDTH_PX = (8.5 - PAGE_MARGIN_IN * 2) * 96;
 const LINE_HEIGHT_PX = 18;
 
 const QUICK_JARGON = [
@@ -381,6 +385,33 @@ export default function Tailor() {
     });
     toast.success("Bullet replaced");
   }, []);
+
+  const handleTrimBullet = useCallback(async (ri: number, bi: number) => {
+    setResume((prev) => prev); // no-op to ensure state ref
+    const current = resume?.experience?.[ri]?.bullets?.[bi];
+    if (!current) return;
+    try {
+      const { data, error } = await supabase.functions.invoke("simplify-bullet", {
+        body: { bullet: current, jobTitle: job?.title, jobDescription: job?.description ?? "" },
+      });
+      if (error) throw error;
+      const next = (data as { rewritten?: string })?.rewritten?.trim();
+      if (!next) throw new Error("Empty rewrite");
+      setResume((prev) => {
+        if (!prev) return prev;
+        const updated: TailoredResume = {
+          ...prev,
+          experience: prev.experience.map((r, i) =>
+            i === ri ? { ...r, bullets: r.bullets.map((b, j) => (j === bi ? next : b)) } : r,
+          ),
+        };
+        return sanitizeResume(updated);
+      });
+      toast.success(`Trimmed to ${next.length} chars`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Trim failed");
+    }
+  }, [resume, job]);
 
   const save = async () => {
     if (!job) return;
