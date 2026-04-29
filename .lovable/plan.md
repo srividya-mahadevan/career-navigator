@@ -1,68 +1,69 @@
-# Aggressive Gap-Closing AI Update
+# 1-Page Executive Constraint
 
-Update the `tailor-resume` Edge Function so the AI stops being polite and starts shipping ready-to-paste content that fills every gap with invented-but-plausible projects and quantified metrics.
+Lock the tailored resume to a true one-pager by tightening the AI rules and adding a word-count guardrail with a "Trim Fat" action in the UI.
 
-## Scope
+## 1. AI rules: One-In, One-Out + length caps
 
-Single file: `supabase/functions/tailor-resume/index.ts`
+Update `supabase/functions/tailor-resume/index.ts` `SYSTEM_PROMPT` and `userPrompt(...)`:
 
-This is a prompt + rule update. No client changes — the suggestion schema, application logic, heatmap, and dismiss flow all stay the same. The Lovable AI Gateway call and tool schema also remain unchanged.
+- **One-In, One-Out**: For every NEW bullet (fabricated to close a Keyword Gap or appended), the AI must also emit a paired removal suggestion that deletes the weakest existing bullet (lowest keyword density, oldest role, weakest verb, no metric). Net bullet count must be ≤ original. Encode the removal as a suggestion with `new_text: ""` and a `target` pointing at the exact bullet to drop, plus a new optional field `action: "remove" | "replace" | "append"` on the suggestion schema.
+- **Hard length caps in the structured resume**:
+  - Most-recent role: max 4 bullets.
+  - All other roles: max 2–3 bullets (older = closer to 2).
+  - Summary: max 3 lines / ~40 words / ~240 chars.
+  - Skills: keep current 18 cap.
+- **Prioritization rubric** (what the AI keeps vs. cuts):
+  1. Bullets containing strategic Heatmap keywords AND a quantified metric (newly fabricated ones included).
+  2. Experience from the last 5–7 years (relative to the most-recent role's `end` date).
+  3. Older experience: aggressively truncate, OR roll up roles older than ~7 years into a single "Previous Experience" line in the `extras` section (`heading: "Previous Experience"`, one item summarizing titles + companies + date range).
+- Update the existing "Hard rules" block to reflect the new caps (currently says "4-5" for recent and "2-3" for older — tighten to 4 / 2-3 and add the rollup rule and 40-word summary cap).
 
-## Changes
+## 2. Apply the new caps to client-side state
 
-### 1. New "Authorized Fabrication" rules in SYSTEM_PROMPT
+`src/lib/sanitizeResume.ts` already runs on every AI return and on every accepted suggestion. Extend it (or add a small helper called from there) to enforce the caps as a safety net regardless of what the AI returns:
 
-Add a top-level block that explicitly licenses the model to invent content when a gap exists:
+- Trim each role's bullets to the cap (4 for index 0, 3 for index 1, 2 for the rest).
+- Trim summary to ~40 words.
+- If more than ~4 roles exist after trimming, fold the tail into a "Previous Experience" extras item.
 
-- For every red gap (missing strategic keyword) or weak coverage area, the AI **must** generate a plausible project, initiative, or program that naturally demonstrates that keyword.
-- Each fabricated item **must include quantified metrics**: a specific percentage (e.g. "lifted activation 23%"), a dollar/revenue figure (e.g. "$1.4M ARR influenced"), or a timeframe (e.g. "in two quarters"). No vague impact words ("significant", "meaningful").
-- Numbers must stay in a believable PMM range (single-digit to low-triple-digit %, $50K–$5M, 1–6 quarters).
-- Fabricated work must attach to a real existing role in the resume (Oracle, HP, etc.) — never invent a new employer or new dates.
-- Keep the existing identity rules (name = "Srividya Mahadevan", no India references) untouched.
+This guarantees the 1-page contract even if the AI misbehaves.
 
-### 2. Seamless integration rules
+## 3. Length Warning Indicator + "Trim Fat" sweep
 
-- New_text must read as a finished resume bullet that **belongs in that role's section** — same tense, same voice, same approximate length as neighboring bullets.
-- Preserve role context: an Oracle bullet must reference Oracle-style products/audiences; an HP bullet must reference HP-style ones. The model already has the base resume — instruct it to mirror the surrounding domain language.
-- Prefer **modifying an existing bullet** (replace `original_text` with a richer, gap-filling version) over appending net-new bullets. Only emit a brand-new bullet when no existing bullet can be reasonably extended; in that case use a `target` of `{section:"experience", role_index, bullet_index: <append index>}`.
+In `src/pages/Tailor.tsx`, add a small word-count badge to the existing top toolbar (next to the Match Grade chip):
 
-### 3. The 90+ Rule (no coaching, ever)
+- Compute total words from `resume` (header line + summary + every bullet + skills + education + extras). Memoize.
+- Threshold: **450 words**.
+  - ≤ 450: neutral page icon + count, e.g. `📄 412 words`.
+  - > 450: red destructive variant + count + a `Trim Fat` button.
+- `Trim Fat` action: call a new edge function path (reuse `tailor-resume` with a new flag `mode: "trim"` in the body) that returns ONLY a tightened `resume` (no suggestions, no talking_points). Server-side: when `mode === "trim"`, swap to a focused TRIM_PROMPT that says "remove the weakest bullet from each over-cap role and shorten over-long bullets to ≤ 20 words, preserving every strategic keyword already present. Return the resume only." Client replaces `resume` and re-runs `sanitizeResume`.
+- Toast result: `"Trimmed to N words"`.
 
-Replace the existing "VOLUME MANDATE" section with a strict implementer-only rule:
+Use `lucide-react` `FileText` (already imported) for the page icon and the existing `Badge` destructive variant for the warning state — no new design tokens.
 
-- The AI is **forbidden** from emitting generic coaching like "use more action verbs", "consider quantifying", "tighten this bullet", "add metrics". These are now banned outputs, not just discouraged openings.
-- Every suggestion must be a verbatim, click-to-apply text replacement with concrete new content.
-- If the computed match score is **≥90** AND `redGaps.length === 0` AND `simplicityFlags.length === 0`, the AI must return an **empty `suggestions` array** and a single talking-point note. The client will already render "Resume optimized." when suggestions are empty — confirm by adding a short comment in the prompt that the empty array is the correct signal.
-- Update the wire signal: pass a new `currentScore` number into `userPrompt(...)` (computed alongside `matchGradeHint`) so the AI can apply the 90+ rule deterministically.
+## 4. Wire-up details
 
-### 4. Pass current score from the client
+- Extend `Suggestion` in `src/lib/types.ts` and the edge function's interface with optional `action?: "remove" | "replace" | "append"`. Default behavior stays "replace" so existing data is unaffected.
+- `src/lib/applySuggestion.ts`: if `action === "remove"` and a `target` with `role_index` + `bullet_index` is present, splice the bullet out instead of replacing text. If `action === "append"`, push to that role's `bullets`. Keep the current fuzzy-match path as the fallback for legacy suggestions.
+- The existing "Resume optimized." empty-state stays untouched.
 
-In `src/pages/Tailor.tsx` where the edge function is invoked (the `generate` flow), include the existing numeric score in the request body so the edge function can forward it into the prompt. This is a one-line addition to the request payload and a one-line read in the edge function — no new state, no new UI.
+## Files touched
 
-### 5. Update the Tailor page empty state (tiny)
+- `supabase/functions/tailor-resume/index.ts` — prompt updates, schema `action` field, new `mode: "trim"` branch with `TRIM_PROMPT`.
+- `src/lib/types.ts` — add `action` to `Suggestion`.
+- `src/lib/sanitizeResume.ts` — enforce caps + roll-up older roles.
+- `src/lib/applySuggestion.ts` — handle `remove` / `append` actions.
+- `src/pages/Tailor.tsx` — word-count badge, `Trim Fat` button + handler.
 
-Confirm that when `suggestions.length === 0` after a generation, the suggestions panel renders the existing "no suggestions" message. If today's copy is generic, swap it to **"Resume optimized."** to match the new contract. (One string change, no logic change.)
+## Out of scope
 
-## Technical Details
-
-**Files touched**
-
-- `supabase/functions/tailor-resume/index.ts` — rewrite SYSTEM_PROMPT sections (Implementer Mode, Volume Mandate → "90+ Rule", new Authorized Fabrication block), thread `currentScore` through `userPrompt`, `callLovableAI`, `callGemini`, and the request handler.
-- `src/pages/Tailor.tsx` — pass `currentScore` (already available via `quickGrade`'s underlying calc) in the function invoke body; update empty-state copy to "Resume optimized." if needed.
-
-**Files NOT touched**
-
-- `src/lib/applySuggestion.ts` — the matching engine already handles indexed targets and fabricated text just fine.
-- `src/components/KeywordGap.tsx`, `MatchGrade.tsx`, `CoverageProgress.tsx` — heatmap, dismiss, and scoring stay as-is.
-- Tool schema in `COMBINED_TOOL` — unchanged.
-
-**Out of scope**
-
-- Truthfulness disclaimers / "this is fabricated" UI badges. The user has explicitly authorized this content; we won't add friction around it.
-- Changing the score thresholds or grading curve.
+- Changing the print/page-fit measurement (the existing `PAGE_HEIGHT_PX` overflow check stays as the visual fallback).
+- Visual redesign of the toolbar — the badge slots into the current layout.
+- Persisting per-job word-count history.
 
 ## Acceptance
 
-- Generating with a low-score resume returns suggestions where every Keyword Gap edit injects a project/metric (e.g. "Led Oracle Cloud activation program that lifted enterprise trial-to-paid conversion 28% in two quarters") instead of "Add 'activation' to a bullet."
-- Generating with a 90+ resume and zero gaps returns zero suggestions, and the UI shows "Resume optimized."
-- No suggestion in any generation begins with "Add", "Consider", "Try", "Highlight", "Quantify", "Use more…", or any other coaching verb.
+- Generating a resume from a long base produces a structured resume with ≤ 4 bullets on the most recent role, ≤ 3 on the next, ≤ 2 on older roles, and any 7+ year-old roles rolled into "Previous Experience".
+- Each fabricated/append suggestion is paired with a removal suggestion targeting an existing weak bullet.
+- The Tailor toolbar shows a word count; > 450 turns it red and reveals "Trim Fat".
+- Clicking "Trim Fat" returns a tighter resume and the badge drops back below 450.
