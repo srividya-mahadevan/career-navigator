@@ -615,7 +615,7 @@ export default function Tailor() {
                                       <div className="flex items-center gap-1 shrink-0">
                                         <button
                                           type="button"
-                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
+                                          onClick={() => handleAccept(s)}
                                           className={cn(
                                             "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
                                             state === "accepted"
@@ -628,7 +628,7 @@ export default function Tailor() {
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
+                                          onClick={() => handleReject(s)}
                                           className={cn(
                                             "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
                                             state === "rejected"
