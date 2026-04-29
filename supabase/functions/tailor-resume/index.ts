@@ -233,12 +233,16 @@ function userPrompt(
   matchGradeHint?: string,
   strategicKeywords: string[] = [],
   ignoredKeywords: string[] = [],
+  currentScore?: number,
 ) {
   const priority = instructions?.trim()
     ? `\n=== USER PRIORITY CONSTRAINT (highest weight, apply first) ===\n${instructions.trim()}\n=== END CONSTRAINT ===\n\n`
     : "";
   const gradeBlock = matchGradeHint
     ? `\n=== MATCH_GRADE_HINT: ${matchGradeHint} ===\nApply the CONTEXTUAL FOCUS rule from the system prompt strictly.\n=== END HINT ===\n\n`
+    : "";
+  const scoreBlock = typeof currentScore === "number"
+    ? `\n=== CURRENT_SCORE: ${currentScore} ===\nApply THE 90+ RULE strictly. If score >= 90 and red gaps + simplicity flags are both empty, return suggestions: [].\n=== END CURRENT_SCORE ===\n\n`
     : "";
   const stratBlock = strategicKeywords.length
     ? `\n=== STRATEGIC_KEYWORDS (the ONLY keyword pool you may use) ===
@@ -253,17 +257,18 @@ ${ignoredKeywords.join(", ")}
     : "";
   const gapBlock = (redGaps.length || simplicityFlags.length)
     ? `\n=== GAP-DRIVEN PRIORITY (must address before anything else) ===
-MISSING STRATEGIC KEYWORDS to bridge (red gaps — generate ONE suggestion for EACH): ${redGaps.length ? redGaps.join(", ") : "(none)"}
+MISSING STRATEGIC KEYWORDS to bridge (red gaps — generate ONE suggestion for EACH, with a fabricated plausible project + quantified metric): ${redGaps.length ? redGaps.join(", ") : "(none)"}
 BULLETS TO FIX (length > 25 words or jargon — generate ONE suggestion for EACH):
 ${simplicityFlags.length ? simplicityFlags.map((f, i) => `  ${i + 1}. [${f.issue}${f.word ? ":" + f.word : ""}] ${f.bullet}`).join("\n") : "  (none)"}
 RULES:
 - Generate exactly ONE suggestion per red gap above and ONE per flagged bullet above. Do not skip. Do not cap.
-- Each "new_text" MUST be a finished, ready-to-paste sentence in clean PMM tone — never advice. Forbidden openings: "Add", "Consider", "Highlight", "Try", "Include", "You should".
-- "original_text" must be an EXACT verbatim substring of the base resume.
+- For each red gap: invent a plausible project/initiative attached to a REAL existing role, quantified with % / $ / timeframe. The new_text must be the finished bullet, ready to paste.
+- "original_text" should be the verbatim existing bullet you are replacing. If appending a brand-new bullet to a role, set original_text="" and use a target with the correct role_index + bullet_index for the append slot.
 - Tag each suggestion with a "category" (Critical | Strategic | Refinement) and a "type" (Keyword Gap | Messaging Simplicity | Executive Impact | Narrative Pivot).
+- NO coaching text. EVER. Banned outputs include "use more action verbs", "consider quantifying", "add metrics", "tighten this", "highlight X", "include Y".
 === END GAP-DRIVEN PRIORITY ===\n\n`
-    : "";
-  return `${priority}${gradeBlock}${stratBlock}${ignoredBlock}${gapBlock}JOB TITLE: ${job.title}
+    : `\n=== NO GAPS DETECTED ===\nIf CURRENT_SCORE >= 90, return suggestions: []. Otherwise emit only concrete Executive Impact / Narrative Pivot edits with fabricated metrics — never coaching.\n=== END ===\n\n`;
+  return `${priority}${gradeBlock}${scoreBlock}${stratBlock}${ignoredBlock}${gapBlock}JOB TITLE: ${job.title}
 COMPANY: ${job.company ?? "(unknown)"}
 
 JOB DESCRIPTION (context only — do NOT mine for keywords):
@@ -275,9 +280,10 @@ ${baseResume}
 """
 
 Return:
-- ONE suggestion per red gap, ONE per simplicity flag, plus 2–4 additional Strategic/Refinement edits as warranted. NO upper cap. Each tagged with category + type. Each new_text is a finished sentence, NOT advice. original_text must appear verbatim in the base resume.
-- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt. Skills must exclude every IGNORED_KEYWORD.
-- "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.`;
+- ONE suggestion per red gap (with fabricated project + quantified metric), ONE per simplicity flag, plus 1-3 additional concrete edits ONLY if they bring real new metrics. NO coaching. NO upper cap. Each tagged with category + type. Each new_text is a finished sentence.
+- A complete structured "resume" object tailored for this job, condensed to fit one page at 11.5pt. Skills must exclude every IGNORED_KEYWORD. Bake the fabricated projects into the resume itself so the bullets and the suggestions stay in sync.
+- "talking_points" with a 30-second pitch and exactly 3 behavioral questions specific to this role.
+- If CURRENT_SCORE >= 90 with no gaps and no flags: suggestions MUST be an empty array.`;
 }
 
 async function callLovableAI(
