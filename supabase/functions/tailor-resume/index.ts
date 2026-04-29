@@ -77,6 +77,18 @@ const COMBINED_TOOL = {
               new_text: { type: "string" },
               category: { type: "string", enum: ["Critical", "Strategic", "Refinement"] },
               type: { type: "string", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
+              target: {
+                type: "object",
+                properties: {
+                  section: { type: "string", enum: ["summary", "skills", "experience", "extras"] },
+                  role_index: { type: "number" },
+                  bullet_index: { type: "number" },
+                  item_index: { type: "number" },
+                  extras_index: { type: "number" },
+                },
+                required: ["section"],
+                additionalProperties: false,
+              },
             },
             required: ["id", "section", "original_text", "new_text", "category", "type"],
             additionalProperties: false,
