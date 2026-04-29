@@ -1,5 +1,28 @@
 import type { Suggestion, TailoredResume } from "./types";
 
+/* ---------------- normalization helpers ---------------- */
+
+/** Strip bullet glyphs, collapse whitespace, lowercase. */
+export function normalize(s: string): string {
+  return (s ?? "")
+    .replace(/[•◦▪●○■*]/g, " ")
+    .replace(/[–—−]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function words(s: string): string[] {
+  return normalize(s).split(" ").filter(Boolean);
+}
+function firstNWords(s: string, n: number): string {
+  return words(s).slice(0, n).join(" ");
+}
+function lastNWords(s: string, n: number): string {
+  const w = words(s);
+  return w.slice(Math.max(0, w.length - n)).join(" ");
+}
+
 /** Returns the full text of the resume (used for "is this still present?" checks). */
 export function resumeFullText(r: TailoredResume): string {
   const parts: string[] = [];
@@ -13,81 +36,181 @@ export function resumeFullText(r: TailoredResume): string {
   return parts.join("\n");
 }
 
-/**
- * Replace the first occurrence of `from` with `to` inside the resume's
- * structured fields. Returns { changed, resume }. `changed` is false when
- * the anchor text could not be located AND no safe append target exists.
- */
+/* ---------------- iterator over editable string slots ---------------- */
+
+type Slot = {
+  value: string;
+  set: (next: string) => void;
+};
+
+function walkSlots(resume: TailoredResume, visit: (slot: Slot) => boolean | void): boolean {
+  // summary
+  if (resume.summary != null) {
+    const stop = visit({ value: resume.summary, set: (n) => (resume.summary = n) });
+    if (stop) return true;
+  }
+  // skills
+  for (let i = 0; i < resume.skills.length; i++) {
+    const idx = i;
+    const stop = visit({ value: resume.skills[idx], set: (n) => (resume.skills[idx] = n) });
+    if (stop) return true;
+  }
+  // experience bullets
+  for (let r = 0; r < resume.experience.length; r++) {
+    const role = resume.experience[r];
+    for (let b = 0; b < role.bullets.length; b++) {
+      const bi = b;
+      const stop = visit({ value: role.bullets[bi], set: (n) => (role.bullets[bi] = n) });
+      if (stop) return true;
+    }
+  }
+  // extras
+  if (resume.extras) {
+    for (let e = 0; e < resume.extras.length; e++) {
+      const ex = resume.extras[e];
+      for (let i = 0; i < ex.items.length; i++) {
+        const ii = i;
+        const stop = visit({ value: ex.items[ii], set: (n) => (ex.items[ii] = n) });
+        if (stop) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/* ---------------- targeted apply via AI-supplied indices ---------------- */
+
+function applyByTarget(resume: TailoredResume, s: Suggestion, to: string): boolean {
+  const t = s.target;
+  if (!t || !t.section) return false;
+  const sec = t.section;
+  if (sec === "summary") {
+    resume.summary = to;
+    return true;
+  }
+  if (sec === "skills") {
+    if (typeof t.item_index === "number" && resume.skills[t.item_index] != null) {
+      resume.skills[t.item_index] = to;
+      return true;
+    }
+    return false;
+  }
+  if (sec === "experience") {
+    const ri = t.role_index ?? 0;
+    const role = resume.experience[ri];
+    if (!role) return false;
+    if (typeof t.bullet_index === "number" && role.bullets[t.bullet_index] != null) {
+      role.bullets[t.bullet_index] = to;
+      return true;
+    }
+    return false;
+  }
+  if (sec === "extras") {
+    const ei = t.extras_index ?? 0;
+    const ex = resume.extras?.[ei];
+    if (!ex) return false;
+    if (typeof t.item_index === "number" && ex.items[t.item_index] != null) {
+      ex.items[t.item_index] = to;
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+/* ---------------- main entry ---------------- */
+
+export type ApplyReason =
+  | "indexed"
+  | "exact"
+  | "normalized"
+  | "fuzzy"
+  | "appended"
+  | "not_found";
+
 export function applySuggestionToResume(
   resume: TailoredResume,
   s: Suggestion,
   newText: string,
-): { changed: boolean; resume: TailoredResume } {
+): { changed: boolean; resume: TailoredResume; reason: ApplyReason } {
   const from = (s.original_text ?? "").trim();
   const to = (newText ?? "").trim();
   const next: TailoredResume = JSON.parse(JSON.stringify(resume));
 
-  if (!to) return { changed: false, resume: next };
+  if (!to) return { changed: false, resume: next, reason: "not_found" };
 
+  // 1) Indexed target wins.
+  if (applyByTarget(next, s, to)) {
+    return { changed: true, resume: next, reason: "indexed" };
+  }
+
+  // 2) No anchor → section-aware append (preserve previous behavior).
   if (!from) {
-    // No anchor — append intelligently
     if (/skill/i.test(s.section)) {
       if (!next.skills.some((k) => k.toLowerCase() === to.toLowerCase())) {
         next.skills.push(to);
-        return { changed: true, resume: next };
+        return { changed: true, resume: next, reason: "appended" };
       }
-      return { changed: false, resume: next };
+      return { changed: false, resume: next, reason: "not_found" };
     }
     if (/summary/i.test(s.section)) {
       next.summary = (next.summary ? next.summary + " " : "") + to;
-      return { changed: true, resume: next };
+      return { changed: true, resume: next, reason: "appended" };
     }
     if (next.experience[0]) {
       next.experience[0].bullets.push(to);
-      return { changed: true, resume: next };
+      return { changed: true, resume: next, reason: "appended" };
     }
-    return { changed: false, resume: next };
+    return { changed: false, resume: next, reason: "not_found" };
   }
 
-  // Try summary
-  if (next.summary && next.summary.includes(from)) {
-    next.summary = next.summary.replace(from, to);
-    return { changed: true, resume: next };
-  }
-  // Skills
-  for (let i = 0; i < next.skills.length; i++) {
-    if (next.skills[i] === from) {
-      next.skills[i] = to;
-      return { changed: true, resume: next };
+  // 3) Exact substring.
+  let hit: { reason: ApplyReason } | null = null;
+  walkSlots(next, (slot) => {
+    if (slot.value.includes(from)) {
+      slot.set(slot.value.replace(from, to));
+      hit = { reason: "exact" };
+      return true;
     }
-  }
-  // Experience bullets
-  for (const role of next.experience) {
-    for (let i = 0; i < role.bullets.length; i++) {
-      if (role.bullets[i].includes(from)) {
-        role.bullets[i] = role.bullets[i].replace(from, to);
-        return { changed: true, resume: next };
+  });
+  if (hit) return { changed: true, resume: next, reason: hit.reason };
+
+  // 4) Normalized substring → replace whole slot value.
+  const fromNorm = normalize(from);
+  if (fromNorm) {
+    walkSlots(next, (slot) => {
+      if (normalize(slot.value).includes(fromNorm)) {
+        slot.set(to);
+        hit = { reason: "normalized" };
+        return true;
       }
-    }
+    });
+    if (hit) return { changed: true, resume: next, reason: hit.reason };
   }
-  // Extras
-  if (next.extras) {
-    for (const ex of next.extras) {
-      for (let i = 0; i < ex.items.length; i++) {
-        if (ex.items[i].includes(from)) {
-          ex.items[i] = ex.items[i].replace(from, to);
-          return { changed: true, resume: next };
-        }
-      }
-    }
+
+  // 5) Fuzzy: first-5 + last-5 words must both appear (head before tail).
+  const head = firstNWords(from, 5);
+  const tail = lastNWords(from, 5);
+  if (head && tail) {
+    walkSlots(next, (slot) => {
+      const n = normalize(slot.value);
+      const hi = n.indexOf(head);
+      if (hi === -1) return;
+      const ti = n.indexOf(tail, hi + head.length - 1);
+      if (ti === -1) return;
+      slot.set(to);
+      hit = { reason: "fuzzy" };
+      return true;
+    });
+    if (hit) return { changed: true, resume: next, reason: hit.reason };
   }
-  // Anchor not found — caller decides whether to fall back. Do NOT silently mutate.
-  return { changed: false, resume: next };
+
+  return { changed: false, resume: next, reason: "not_found" };
 }
 
 /** True when the suggestion's original_text no longer appears in the resume. */
 export function isAutoResolved(s: Suggestion, resume: TailoredResume): boolean {
   const from = (s.original_text ?? "").trim();
   if (!from) return false;
-  return !resumeFullText(resume).includes(from);
+  return !normalize(resumeFullText(resume)).includes(normalize(from));
 }

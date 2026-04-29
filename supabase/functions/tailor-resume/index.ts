@@ -14,6 +14,12 @@ IMPLEMENTER MODE (highest priority — overrides all other behavior):
 - For EVERY red gap and EVERY simplicity flag, generate exactly ONE suggestion. Do not skip any. Do not cap the count.
 - Each suggestion's "new_text" MUST be the FINAL, ready-to-paste sentence in clean PMM tone — never advice. FORBIDDEN openings: "Add ...", "Consider ...", "Highlight ...", "Try ...", "Include ...", "You should ...", "Make sure ...", "Quantify ...". The new_text must read as a finished resume sentence the user can paste directly.
 - "original_text" MUST be an EXACT verbatim substring of the BASE_RESUME so it can be replaced programmatically. If you cannot find a true verbatim anchor, do NOT fabricate one — skip that suggestion.
+- WHENEVER possible, ALSO emit a "target" object pointing at the exact slot in the structured resume so the client can apply by index without string search:
+  * Experience bullet → { "section": "experience", "role_index": <0-based index of the role in resume.experience, most-recent first>, "bullet_index": <0-based index of the bullet in that role> }
+  * Skill → { "section": "skills", "item_index": <0-based index in resume.skills> }
+  * Summary rewrite → { "section": "summary" }
+  * Extras item → { "section": "extras", "extras_index": <0-based>, "item_index": <0-based> }
+  Indexes refer to the FINAL "resume" object you return in this same tool call. Omit "target" only if the edit doesn't map to a single discrete slot.
 
 VOLUME MANDATE:
 - Return ONE suggestion per red gap + ONE per simplicity flag, plus 2-4 additional Strategic/Refinement edits if the resume warrants them. There is NO upper cap.
@@ -77,6 +83,18 @@ const COMBINED_TOOL = {
               new_text: { type: "string" },
               category: { type: "string", enum: ["Critical", "Strategic", "Refinement"] },
               type: { type: "string", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
+              target: {
+                type: "object",
+                properties: {
+                  section: { type: "string", enum: ["summary", "skills", "experience", "extras"] },
+                  role_index: { type: "number" },
+                  bullet_index: { type: "number" },
+                  item_index: { type: "number" },
+                  extras_index: { type: "number" },
+                },
+                required: ["section"],
+                additionalProperties: false,
+              },
             },
             required: ["id", "section", "original_text", "new_text", "category", "type"],
             additionalProperties: false,
@@ -170,6 +188,13 @@ interface Suggestion {
   new_text: string;
   category?: "Critical" | "Strategic" | "Refinement";
   type?: "Keyword Gap" | "Messaging Simplicity" | "Executive Impact" | "Narrative Pivot";
+  target?: {
+    section: "summary" | "skills" | "experience" | "extras";
+    role_index?: number;
+    bullet_index?: number;
+    item_index?: number;
+    extras_index?: number;
+  };
 }
 
 interface TailoredResume {
@@ -332,6 +357,17 @@ async function callGemini(
                   new_text: { type: "STRING" },
                   category: { type: "STRING", enum: ["Critical", "Strategic", "Refinement"] },
                   type: { type: "STRING", enum: ["Keyword Gap", "Messaging Simplicity", "Executive Impact", "Narrative Pivot"] },
+                  target: {
+                    type: "OBJECT",
+                    properties: {
+                      section: { type: "STRING", enum: ["summary", "skills", "experience", "extras"] },
+                      role_index: { type: "NUMBER" },
+                      bullet_index: { type: "NUMBER" },
+                      item_index: { type: "NUMBER" },
+                      extras_index: { type: "NUMBER" },
+                    },
+                    required: ["section"],
+                  },
                 },
                 required: ["id", "section", "original_text", "new_text", "category", "type"],
               },

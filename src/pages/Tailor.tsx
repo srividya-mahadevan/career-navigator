@@ -33,6 +33,7 @@ import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
 interface PrevTailored {
   id: string;
@@ -394,11 +395,14 @@ export default function Tailor() {
     : filter === "resolved" ? resolvedSuggestions
     : activeSuggestions.filter((s) => (s.category ?? "Refinement") === filter);
 
+  const [manualCopy, setManualCopy] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
+
   const handleAccept = (s: Suggestion) => {
     if (!resume) return;
-    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+    const finalText = edited[s.id] ?? s.new_text;
+    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, finalText);
     if (!changed) {
-      toast.error("Couldn't locate the original sentence — leaving the suggestion pending.");
+      setManualCopy({ open: true, text: finalText });
       return;
     }
     setResume(sanitizeResume(nextResume));
@@ -586,6 +590,27 @@ export default function Tailor() {
           </ResizablePanelGroup>
         </div>
       </div>
+
+      <Dialog open={manualCopy.open} onOpenChange={(o) => setManualCopy((m) => ({ ...m, open: o }))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Could not auto-apply</DialogTitle>
+            <DialogDescription>Copy this text to paste manually:</DialogDescription>
+          </DialogHeader>
+          <Textarea readOnly value={manualCopy.text} rows={6} className="font-mono text-xs" />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManualCopy({ open: false, text: "" })}>Close</Button>
+            <Button onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(manualCopy.text);
+                toast.success("Copied to clipboard");
+              } catch {
+                toast.error("Copy failed — select the text manually.");
+              }
+            }}>Copy text</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
