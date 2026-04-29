@@ -714,21 +714,36 @@ function InboxPanel({
   onGenerate: () => void; generating: boolean; hasResume: boolean; hasBase: boolean;
 }) {
   if (suggestions.length === 0) {
+    const optimized = hasResume && hasBase;
     return (
       <section>
         <SectionTitle>Suggestions</SectionTitle>
         <div className="rounded-lg border border-dashed border-border bg-card p-6 text-center">
-          <Wand2 className="h-7 w-7 text-muted-foreground mx-auto mb-2" />
-          <p className="text-xs text-muted-foreground mb-3">
-            {hasBase ? "Generate AI suggestions to align your resume." : "Add your master resume in Settings first."}
-          </p>
-          {hasBase ? (
-            <Button size="sm" onClick={onGenerate} disabled={generating}>
-              {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Wand2 className="h-3.5 w-3.5 mr-1" />}
-              Generate
-            </Button>
+          {optimized ? (
+            <>
+              <CheckCircle2 className="h-7 w-7 text-success mx-auto mb-2" />
+              <p className="text-sm font-medium text-foreground mb-1">Resume optimized.</p>
+              <p className="text-[11px] text-muted-foreground mb-3">No gaps detected. Regenerate after editing the JD or your resume.</p>
+              <Button size="sm" variant="outline" onClick={onGenerate} disabled={generating}>
+                {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <RefreshCw className="h-3.5 w-3.5 mr-1" />}
+                Regenerate
+              </Button>
+            </>
           ) : (
-            <Button size="sm" variant="outline" asChild><Link to="/settings">Open Settings</Link></Button>
+            <>
+              <Wand2 className="h-7 w-7 text-muted-foreground mx-auto mb-2" />
+              <p className="text-xs text-muted-foreground mb-3">
+                {hasBase ? "Generate AI suggestions to align your resume." : "Add your master resume in Settings first."}
+              </p>
+              {hasBase ? (
+                <Button size="sm" onClick={onGenerate} disabled={generating}>
+                  {generating ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Wand2 className="h-3.5 w-3.5 mr-1" />}
+                  Generate
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" asChild><Link to="/settings">Open Settings</Link></Button>
+              )}
+            </>
           )}
         </div>
       </section>
