@@ -42,7 +42,7 @@ ${(jobDescription ?? "").slice(0, 1500)}
 ORIGINAL BULLET (${bullet.length} chars):
 ${bullet}
 
-Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics. Output MUST be ≤ 90 characters.`;
+Rewrite per rules. Preserve facts, numbers, and named tools/products. Do not invent metrics. Output MUST be ≤ 105 characters.`;
 
     const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",
