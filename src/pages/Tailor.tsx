@@ -23,7 +23,9 @@ import KeywordGap from "@/components/KeywordGap";
 import InterviewCheatSheet, { type TalkingPoints } from "@/components/InterviewCheatSheet";
 import MatchGrade from "@/components/MatchGrade";
 import AtsPlainText from "@/components/AtsPlainText";
+import CoverageProgress from "@/components/CoverageProgress";
 import { compareToResume } from "@/lib/jdAnalysis";
+import { applySuggestionToResume, isAutoResolved } from "@/lib/applySuggestion";
 
 interface PrevTailored {
   id: string;
@@ -306,7 +308,42 @@ export default function Tailor() {
     );
   }
 
-  const pendingCount = suggestions.filter((s) => (decisions[s.id] ?? "pending") === "pending").length;
+  // Auto-resolved = original_text no longer present in resume.
+  const autoResolvedIds = useMemo(() => {
+    if (!resume) return new Set<string>();
+    const ids = new Set<string>();
+    suggestions.forEach((s) => {
+      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
+        ids.add(s.id);
+      }
+    });
+    return ids;
+  }, [suggestions, decisions, resume]);
+
+  const isResolved = (id: string) =>
+    decisions[id] === "accepted" || decisions[id] === "rejected" || autoResolvedIds.has(id);
+
+  const activeSuggestions = suggestions.filter((s) => !isResolved(s.id));
+  const resolvedSuggestions = suggestions.filter((s) => isResolved(s.id));
+  const pendingCount = activeSuggestions.length;
+  const [resolvedOpen, setResolvedOpen] = useState(false);
+
+  const handleAccept = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
+    if (resume) {
+      const next = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+      setResume(sanitizeResume(next));
+    }
+  };
+
+  const handleReject = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
+  };
+
+  const handleUndo = (s: Suggestion) => {
+    setDecisions((d) => ({ ...d, [s.id]: "pending" }));
+  };
+
   const workTypeLabel = formatWorkType(job.work_type);
   const isRemoteNA = job.scope === "remote_na";
   const description = job.description ?? "";
@@ -517,7 +554,7 @@ export default function Tailor() {
                     "Narrative Pivot":      "bg-indigo-50 text-indigo-800 border-indigo-200",
                   };
                   const grouped: Record<string, Suggestion[]> = { Critical: [], Strategic: [], Refinement: [] };
-                  suggestions.forEach((s) => {
+                  activeSuggestions.forEach((s) => {
                     const c = (s.category && grouped[s.category]) ? s.category : "Refinement";
                     grouped[c].push(s);
                   });
@@ -578,7 +615,7 @@ export default function Tailor() {
                                       <div className="flex items-center gap-1 shrink-0">
                                         <button
                                           type="button"
-                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "accepted" }))}
+                                          onClick={() => handleAccept(s)}
                                           className={cn(
                                             "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
                                             state === "accepted"
@@ -591,7 +628,7 @@ export default function Tailor() {
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => setDecisions((d) => ({ ...d, [s.id]: "rejected" }))}
+                                          onClick={() => handleReject(s)}
                                           className={cn(
                                             "h-7 w-7 rounded-full flex items-center justify-center border transition-colors",
                                             state === "rejected"
@@ -641,10 +678,66 @@ export default function Tailor() {
                   );
                 })()
               )}
+
+              {resolvedSuggestions.length > 0 && (
+                <div className="pt-3 border-t border-border mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setResolvedOpen((v) => !v)}
+                    className="w-full flex items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      Resolved ({resolvedSuggestions.length})
+                    </span>
+                    <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", resolvedOpen && "rotate-180")} />
+                  </button>
+                  {resolvedOpen && (
+                    <ul className="mt-2 space-y-1.5">
+                      {resolvedSuggestions.map((s) => {
+                        const reason =
+                          decisions[s.id] === "accepted"
+                            ? "Accepted"
+                            : decisions[s.id] === "rejected"
+                              ? "Rejected"
+                              : "Auto-resolved";
+                        const canUndo = decisions[s.id] === "accepted" || decisions[s.id] === "rejected";
+                        return (
+                          <li key={s.id} className="flex items-center justify-between gap-2 text-xs rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+                            <span className="truncate text-muted-foreground">
+                              <span className="font-medium text-foreground">{s.section}</span>
+                              {s.type ? ` · ${s.type}` : ""}
+                              <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700">{reason}</span>
+                            </span>
+                            {canUndo && (
+                              <button
+                                type="button"
+                                onClick={() => handleUndo(s)}
+                                className="text-[11px] font-medium text-blue-600 hover:text-blue-700 shrink-0"
+                              >
+                                Undo
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
             </CardContent>
             </Card>
           </div>
         </div>
+
+        {/* Coverage Progress + Executive Export */}
+        {resume && (
+          <CoverageProgress
+            resume={resume}
+            jobDescription={job.description ?? ""}
+            onExport={exportDocx}
+          />
+        )}
 
         {/* Match Grade */}
         {resume && (
