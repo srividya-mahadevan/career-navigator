@@ -395,8 +395,15 @@ export default function Tailor() {
     : activeSuggestions.filter((s) => (s.category ?? "Refinement") === filter);
 
   const handleAccept = (s: Suggestion) => {
+    if (!resume) return;
+    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+    if (!changed) {
+      toast.error("Couldn't locate the original sentence — leaving the suggestion pending.");
+      return;
+    }
+    setResume(sanitizeResume(nextResume));
     setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
-    if (resume) setResume(sanitizeResume(applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text)));
+    toast.success("Edit applied to resume");
   };
   const handleReject = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "rejected" }));
   const handleUndo = (s: Suggestion) => setDecisions((d) => ({ ...d, [s.id]: "pending" }));
