@@ -167,7 +167,7 @@ export function sanitizeResume(r: TailoredResume): TailoredResume {
       location: clean(ed.location) || undefined,
       year: clean(ed.year),
     })),
-    skills: r.skills.map((s) => cleanRequired(s)).filter(Boolean).slice(0, 18),
+    skills: compressSkills(r.skills ?? []),
     extras: extrasClean,
   };
 }

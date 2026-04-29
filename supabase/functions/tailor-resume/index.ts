@@ -531,8 +531,9 @@ Deno.serve(async (req) => {
 RULES:
 - Most-recent role: max 4 bullets. Second role: max 3. All older roles: max 2.
 - Remove the WEAKEST bullet from each over-cap role (lowest keyword density, no metric, weak verb).
-- Shorten any bullet > 20 words to <= 20 words while preserving every metric and strategic keyword already present.
+- SINGLE-LINE BULLET RULE: every bullet ≤ 90 characters total (including spaces) and ≤ 16 words. NEVER exceed 90 chars. Drop articles ("the", "a"); use "&" for "and"; cut adjectives.
 - Summary: max ~40 words / 3 lines.
+- SKILLS: ≤ 180 characters comma-joined (≈ 2 lines). Strip generic soft skills (communication, leadership, microsoft office, teamwork, problem solving, time management, collaboration, presentation skills, etc.). Keep only high-value hard skills.
 - DO NOT remove any quantified metric (%, $, timeframes) or strategic keyword that was present.
 - DO NOT add new fabricated content. This is a trimming pass only.
 - Return JSON: {"resume": <full TailoredResume>}.
