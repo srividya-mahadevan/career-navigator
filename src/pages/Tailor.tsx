@@ -282,6 +282,54 @@ export default function Tailor() {
     }
   };
 
+  const wordCount = useMemo(() => {
+    if (!resume) return 0;
+    const parts: string[] = [];
+    const h = resume.header;
+    parts.push([h.name, h.title, h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" "));
+    if (resume.summary) parts.push(resume.summary);
+    resume.experience.forEach((r) => {
+      parts.push(r.title, r.company, r.location ?? "", r.start, r.end, ...r.bullets);
+    });
+    resume.education.forEach((e) => parts.push(e.degree, e.school, e.year ?? "", e.location ?? ""));
+    parts.push(resume.skills.join(" "));
+    resume.extras?.forEach((e) => parts.push(e.heading, ...e.items));
+    return parts.join(" ").split(/\s+/).filter(Boolean).length;
+  }, [resume]);
+
+  const overLength = wordCount > 450;
+
+  const trimFat = async () => {
+    if (!job || !resume) return;
+    setTrimming(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("tailor-resume", {
+        body: { job_id: job.id, mode: "trim", resume },
+      });
+      if (error) throw error;
+      const next = (data as { resume?: TailoredResume })?.resume;
+      if (!next) throw new Error("No resume returned");
+      const sanitized = sanitizeResume(next);
+      setResume(sanitized);
+      const after = (() => {
+        const parts: string[] = [];
+        const h = sanitized.header;
+        parts.push([h.name, h.title, h.location, h.email, h.phone, h.linkedin, h.website].filter(Boolean).join(" "));
+        if (sanitized.summary) parts.push(sanitized.summary);
+        sanitized.experience.forEach((r) => parts.push(r.title, r.company, r.location ?? "", r.start, r.end, ...r.bullets));
+        sanitized.education.forEach((e) => parts.push(e.degree, e.school, e.year ?? "", e.location ?? ""));
+        parts.push(sanitized.skills.join(" "));
+        sanitized.extras?.forEach((e) => parts.push(e.heading, ...e.items));
+        return parts.join(" ").split(/\s+/).filter(Boolean).length;
+      })();
+      toast.success(`Trimmed to ${after} words`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Trim failed");
+    } finally {
+      setTrimming(false);
+    }
+  };
+
   const finalText = useMemo(() => {
     let out = baseResume;
     suggestions.forEach((s) => {
