@@ -589,6 +589,27 @@ export default function Tailor() {
           </ResizablePanelGroup>
         </div>
       </div>
+
+      <Dialog open={manualCopy.open} onOpenChange={(o) => setManualCopy((m) => ({ ...m, open: o }))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Could not auto-apply</DialogTitle>
+            <DialogDescription>Copy this text to paste manually:</DialogDescription>
+          </DialogHeader>
+          <Textarea readOnly value={manualCopy.text} rows={6} className="font-mono text-xs" />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManualCopy({ open: false, text: "" })}>Close</Button>
+            <Button onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(manualCopy.text);
+                toast.success("Copied to clipboard");
+              } catch {
+                toast.error("Copy failed — select the text manually.");
+              }
+            }}>Copy text</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
