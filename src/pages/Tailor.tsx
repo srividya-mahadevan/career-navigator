@@ -212,6 +212,17 @@ export default function Tailor() {
         : filteredStrategic.map((k) => k.term);
       const simplicityFlags = resume ? computeFlags(resume) : [];
       const matchGradeHint = resume && job.description ? quickGrade(job.description, resume) : undefined;
+      // Numeric score for the 90+ Rule (server-side coaching suppression).
+      let currentScore: number | undefined;
+      if (resume && job.description) {
+        const hits = compareToResume(job.description, resume, 25, ignoredKeywords);
+        const present = hits.filter((h) => h.status === "present").length;
+        const partial = hits.filter((h) => h.status === "partial").length;
+        const kw = hits.length ? (present + 0.5 * partial) / hits.length : 1;
+        const bullets = resume.experience.flatMap((r) => r.bullets);
+        const sim = bullets.length ? Math.max(0, 1 - simplicityFlags.length / bullets.length) : 1;
+        currentScore = Math.round(100 * (0.7 * kw + 0.3 * sim));
+      }
       const trimmedInstr = instructions.trim();
       const { data, error } = await supabase.functions.invoke("tailor-resume", {
         body: {
@@ -220,6 +231,7 @@ export default function Tailor() {
           red_gaps: redGaps,
           simplicity_flags: simplicityFlags,
           match_grade_hint: matchGradeHint,
+          current_score: currentScore,
           // Strategic keyword pool — the AI is told to ONLY reference these,
           // never the raw JD, when generating advice/actions.
           strategic_keywords: filteredStrategic.map((k) => k.term),
