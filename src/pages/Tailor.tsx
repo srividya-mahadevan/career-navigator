@@ -787,7 +787,7 @@ function InboxPanel({
                   <div className="flex items-center gap-2 mt-2">
                     <Button size="sm" className="h-7 px-2.5 gap-1 bg-success hover:bg-success/90 text-success-foreground"
                       onClick={() => onAccept(s)}>
-                      <Check className="h-3 w-3" /> Apply
+                      <Check className="h-3 w-3" /> Apply Edit
                     </Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-destructive"
                       onClick={() => onReject(s)}>
