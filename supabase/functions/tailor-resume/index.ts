@@ -391,6 +391,7 @@ async function callGemini(
                     },
                     required: ["section"],
                   },
+                  action: { type: "STRING", enum: ["replace", "remove", "append"] },
                 },
                 required: ["id", "section", "original_text", "new_text", "category", "type"],
               },
