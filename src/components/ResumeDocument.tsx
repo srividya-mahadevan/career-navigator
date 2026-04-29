@@ -168,21 +168,57 @@ const ResumeDocument = forwardRef<HTMLDivElement, Props>(({ resume, onChange, ed
                 </div>
               )}
               <ul>
-                {role.bullets.map((b, j) => (
-                  <li key={j} className="group/bullet">
-                    {T(b, (v) => updateBullet(i, j, v), { placeholder: "Bullet…", as: "span", multiline: true })}
-                    {editable && (
-                      <button
-                        type="button"
-                        className="r-bullet-remove"
-                        onClick={() => removeBullet(i, j)}
-                        aria-label="Remove bullet"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </li>
-                ))}
+                {role.bullets.map((b, j) => {
+                  const len = bulletCharCount(b);
+                  const overflow = len > BULLET_WARN;
+                  const warn = len > BULLET_LIMIT && len <= BULLET_WARN;
+                  const trimKey = `${i}-${j}`;
+                  const isTrimming = trimming === trimKey;
+                  const handleTrimClick = async () => {
+                    if (!onTrim || isTrimming) return;
+                    setTrimming(trimKey);
+                    try {
+                      await onTrim(i, j);
+                    } finally {
+                      setTrimming((cur) => (cur === trimKey ? null : cur));
+                    }
+                  };
+                  return (
+                    <li key={j} className="group/bullet" data-overflow={overflow ? "true" : undefined}>
+                      {T(b, (v) => updateBullet(i, j, v), { placeholder: "Bullet…", as: "span", multiline: true })}
+                      {editable && (
+                        <span
+                          className={`r-bullet-count ${overflow ? "is-over" : warn ? "is-warn" : ""}`}
+                          aria-hidden="true"
+                        >
+                          {len}/{BULLET_LIMIT}
+                        </span>
+                      )}
+                      {editable && onTrim && overflow && (
+                        <button
+                          type="button"
+                          className="r-bullet-trim"
+                          onClick={handleTrimClick}
+                          disabled={isTrimming}
+                          aria-label="Trim bullet to one line"
+                          title="Trim to ≤90 characters"
+                        >
+                          {isTrimming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Scissors className="h-3 w-3" />}
+                        </button>
+                      )}
+                      {editable && (
+                        <button
+                          type="button"
+                          className="r-bullet-remove"
+                          onClick={() => removeBullet(i, j)}
+                          aria-label="Remove bullet"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
                 {editable && (
                   <li className="r-add-bullet">
                     <button type="button" onClick={() => addBullet(i)}>
