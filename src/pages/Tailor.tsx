@@ -414,9 +414,22 @@ export default function Tailor() {
 
   const scoreSheet = resume && (
     <div className="space-y-5 p-5 overflow-y-auto h-full">
-      <CoverageProgress resume={resume} jobDescription={description} onExport={exportDocx} />
-      <MatchGrade resume={resume} jobDescription={description} />
-      <KeywordGap jobDescription={description} resume={resume} baseResume={baseResume} />
+      <CoverageProgress
+        resume={resume}
+        jobDescription={description}
+        onExport={exportDocx}
+        ignoredKeywords={ignoredKeywords}
+      />
+      <MatchGrade resume={resume} jobDescription={description} ignoredKeywords={ignoredKeywords} />
+      <KeywordGap
+        jobDescription={description}
+        resume={resume}
+        baseResume={baseResume}
+        ignoredKeywords={ignoredKeywords}
+        onDismiss={dismissKeyword}
+        onRestore={restoreKeyword}
+        onResetIgnored={resetIgnored}
+      />
       <SimplicityAudit resume={resume} onSimplify={handleSimplify} onApply={handleApplyBullet} />
     </div>
   );
