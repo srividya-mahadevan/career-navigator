@@ -1013,9 +1013,9 @@ function ResumePanel({
         <div className="flex justify-center bg-secondary/40 p-6 rounded-lg overflow-auto">
           <div
             className="relative bg-white shadow-[0_8px_30px_rgba(15,30,60,0.08)] border border-border"
-            style={{ width: `${8.5 * 96}px`, minHeight: `${PAGE_HEIGHT_PX}px`, padding: `${0.35 * 96}px` }}
+            style={{ width: `${PAGE_WIDTH_PX}px`, minHeight: `${11 * 96}px`, padding: `${PAGE_MARGIN_IN * 96}px` }}
           >
-            <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} />
+            <ResumeDocument ref={docRef} resume={resume} editable onChange={(next) => setResume(sanitizeResume(next))} onTrim={onTrim} />
             <div
               className="page-break-indicator pointer-events-none absolute left-0 right-0"
               style={{ top: `${PAGE_HEIGHT_PX}px`, borderTop: "2px dashed hsl(var(--destructive))" }}
