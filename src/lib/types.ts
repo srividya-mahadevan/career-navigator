@@ -31,6 +31,8 @@ export interface SuggestionTarget {
   extras_index?: number;
 }
 
+export type SuggestionAction = "replace" | "remove" | "append";
+
 export interface Suggestion {
   id: string;
   section: string;
@@ -39,6 +41,7 @@ export interface Suggestion {
   category?: SuggestionCategory;
   type?: SuggestionType;
   target?: SuggestionTarget;
+  action?: SuggestionAction;
 }
 
 export interface ResumeHeader {
