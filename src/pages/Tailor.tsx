@@ -394,11 +394,14 @@ export default function Tailor() {
     : filter === "resolved" ? resolvedSuggestions
     : activeSuggestions.filter((s) => (s.category ?? "Refinement") === filter);
 
+  const [manualCopy, setManualCopy] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
+
   const handleAccept = (s: Suggestion) => {
     if (!resume) return;
-    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, edited[s.id] ?? s.new_text);
+    const finalText = edited[s.id] ?? s.new_text;
+    const { changed, resume: nextResume } = applySuggestionToResume(resume, s, finalText);
     if (!changed) {
-      toast.error("Couldn't locate the original sentence — leaving the suggestion pending.");
+      setManualCopy({ open: true, text: finalText });
       return;
     }
     setResume(sanitizeResume(nextResume));
