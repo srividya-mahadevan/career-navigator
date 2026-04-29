@@ -480,7 +480,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   try {
     const body = await req.json();
-    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords } = body as {
+    const { job_id, instructions, red_gaps, simplicity_flags, match_grade_hint, strategic_keywords, ignored_keywords, current_score } = body as {
       job_id?: string;
       instructions?: string;
       red_gaps?: string[];
@@ -488,6 +488,7 @@ Deno.serve(async (req) => {
       match_grade_hint?: string;
       strategic_keywords?: string[];
       ignored_keywords?: string[];
+      current_score?: number;
     };
     // No artificial caps — the AI must address every gap and every flag.
     const redGaps = Array.isArray(red_gaps) ? red_gaps : [];
@@ -495,6 +496,7 @@ Deno.serve(async (req) => {
     const strategicKeywords = Array.isArray(strategic_keywords) ? strategic_keywords : [];
     const ignoredKeywords = Array.isArray(ignored_keywords) ? ignored_keywords : [];
     const matchGradeHint = typeof match_grade_hint === "string" ? match_grade_hint : undefined;
+    const currentScore = typeof current_score === "number" ? current_score : undefined;
     if (!job_id) throw new Error("job_id required");
 
     const supabase = createClient(
