@@ -1,11 +1,14 @@
-import { forwardRef, useCallback } from "react";
+import { forwardRef, useCallback, useState } from "react";
 import type { TailoredResume, ResumeExperience, ResumeEducation } from "@/lib/types";
-import { Plus, X, Trash2 } from "lucide-react";
+import { Plus, X, Trash2, Scissors, Loader2 } from "lucide-react";
+import { BULLET_LIMIT, BULLET_WARN, bulletCharCount } from "@/lib/sanitizeResume";
 
 interface Props {
   resume: TailoredResume;
   onChange?: (next: TailoredResume) => void;
   editable?: boolean;
+  /** Optional AI trim handler invoked when the user clicks the per-bullet Trim button. */
+  onTrim?: (roleIndex: number, bulletIndex: number) => Promise<void> | void;
 }
 
 /** contentEditable span — uses onBlur to avoid caret jumps. */
