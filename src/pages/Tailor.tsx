@@ -285,6 +285,20 @@ export default function Tailor() {
     }
   };
 
+  // Auto-resolved = original_text no longer present in resume.
+  const autoResolvedIds = useMemo(() => {
+    if (!resume) return new Set<string>();
+    const ids = new Set<string>();
+    suggestions.forEach((s) => {
+      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
+        ids.add(s.id);
+      }
+    });
+    return ids;
+  }, [suggestions, decisions, resume]);
+
+  const [resolvedOpen, setResolvedOpen] = useState(false);
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -308,25 +322,12 @@ export default function Tailor() {
     );
   }
 
-  // Auto-resolved = original_text no longer present in resume.
-  const autoResolvedIds = useMemo(() => {
-    if (!resume) return new Set<string>();
-    const ids = new Set<string>();
-    suggestions.forEach((s) => {
-      if (decisions[s.id] !== "accepted" && decisions[s.id] !== "rejected" && isAutoResolved(s, resume)) {
-        ids.add(s.id);
-      }
-    });
-    return ids;
-  }, [suggestions, decisions, resume]);
-
   const isResolved = (id: string) =>
     decisions[id] === "accepted" || decisions[id] === "rejected" || autoResolvedIds.has(id);
 
   const activeSuggestions = suggestions.filter((s) => !isResolved(s.id));
   const resolvedSuggestions = suggestions.filter((s) => isResolved(s.id));
   const pendingCount = activeSuggestions.length;
-  const [resolvedOpen, setResolvedOpen] = useState(false);
 
   const handleAccept = (s: Suggestion) => {
     setDecisions((d) => ({ ...d, [s.id]: "accepted" }));
